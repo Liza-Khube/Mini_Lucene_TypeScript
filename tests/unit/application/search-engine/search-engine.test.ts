@@ -1,5 +1,6 @@
 import { mkdir, rm, symlink } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   DEFAULT_TOP_K,
@@ -7,6 +8,9 @@ import {
   type IDocumentInput,
 } from '../../../../src/application/search-engine/public-api.js';
 import { RANKING_CORPUS, README_CORPUS, createTempCorpus } from './fixtures.js';
+
+const RELATIVE_TMP = relative(process.cwd(), tmpdir());
+const canUseRelativeTmpPath = RELATIVE_TMP !== '' && !isAbsolute(RELATIVE_TMP);
 
 describe('Application SearchEngine', () => {
   describe('defaults and constructor options', () => {
@@ -132,14 +136,16 @@ describe('Application SearchEngine', () => {
       }
     });
 
-    test('should support relative directory paths when indexing on the same drive', async () => {
-      const corpus = await createTempCorpus({
-        'a.txt': 'people enjoy search',
-      });
+    // Relative paths cannot cross Windows drives when tmpdir() is on a different drive than process.cwd()
+    test.skipIf(!canUseRelativeTmpPath)(
+      'should support relative directory paths when indexing on the same drive',
+      async () => {
+        const corpus = await createTempCorpus({
+          'a.txt': 'people enjoy search',
+        });
 
-      try {
-        const relativeDir = relative(process.cwd(), corpus.dirPath);
-        if (relativeDir !== '' && !relativeDir.includes(':')) {
+        try {
+          const relativeDir = relative(process.cwd(), corpus.dirPath);
           const normalizedRelative = relativeDir.replaceAll('\\', '/');
           const engine = new SearchEngine();
           const result = await engine.index(normalizedRelative);
@@ -147,11 +153,11 @@ describe('Application SearchEngine', () => {
           expect(result.documentCount).toBe(1);
           const searchResult = engine.search('people');
           expect(searchResult.hits[0]!.source).toBe(`${normalizedRelative}/a.txt`);
+        } finally {
+          await corpus.cleanup();
         }
-      } finally {
-        await corpus.cleanup();
-      }
-    });
+      },
+    );
 
     test('should produce valid empty index for directory with no .txt files', async () => {
       const corpus = await createTempCorpus({

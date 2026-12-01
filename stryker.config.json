@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "npm",
+  "testRunner": "vitest",
+  "coverageAnalysis": "perTest",
+  "checkers": ["typescript"],
+  "tsconfigFile": "tsconfig.json",
+  "mutate": [
+    "src/domain/**/*.ts",
+    "src/data/**/*.ts",
+    "!src/**/public-api.ts",
+    "!src/domain/text-analyzer/stop-words.ts"
+  ],
+  "reporters": ["clear-text", "progress", "html"]
+}
