@@ -1,0 +1,207 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { describe, expect, test } from 'vitest';
+import { SearchEngine } from '../../src/application/search-engine/public-api.js';
+import { CommandShell } from '../../src/presentation/cli/public-api.js';
+
+async function createDiskCorpus(files: Readonly<Record<string, string>>): Promise<{
+  readonly dirPath: string;
+  cleanup(): Promise<void>;
+}> {
+  const dirPath = await mkdtemp(join(tmpdir(), 'mini-lucene-e2e-'));
+  for (const [relativePath, content] of Object.entries(files)) {
+    const fullPath = join(dirPath, relativePath);
+    await mkdir(dirname(fullPath), { recursive: true });
+    await writeFile(fullPath, content, 'utf8');
+  }
+  return {
+    dirPath,
+    cleanup: () => rm(dirPath, { recursive: true, force: true }),
+  };
+}
+
+async function runReplSession(
+  engine: SearchEngine,
+  commands: readonly string[],
+): Promise<string> {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let transcript = '';
+  let waiter: { readonly minLength: number; resolve: () => void } | null = null;
+
+  output.on('data', (chunk: Buffer) => {
+    transcript += chunk.toString('utf8');
+    if (waiter !== null && transcript.length >= waiter.minLength && transcript.endsWith('> ')) {
+      const { resolve } = waiter;
+      waiter = null;
+      resolve();
+    }
+  });
+
+  const waitForPrompt = (minLength: number): Promise<void> =>
+    transcript.length >= minLength && transcript.endsWith('> ')
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          waiter = { minLength, resolve };
+        });
+
+  const shell = new CommandShell(engine, output, input);
+  const done = shell.run();
+
+  await waitForPrompt(2);
+  for (let i = 0; i < commands.length; i += 1) {
+    const nextMinLength = transcript.length + 2;
+    input.write(`${commands[i]}\n`);
+    if (i < commands.length - 1) {
+      await waitForPrompt(nextMinLength);
+    }
+  }
+  input.end();
+  await done;
+
+  return transcript;
+}
+
+describe('E2E CLI REPL with real SearchEngine', () => {
+  test('basic search workflow: index, stats, boolean/phrase queries, stemming, stop-word gaps, and empty results', async () => {
+    const corpus = await createDiskCorpus({
+      'doc1.txt': 'a brown and pillow',
+      'doc2.txt': 'brown pillow soft',
+      'doc3.txt': 'people gather and people love pillows',
+      'doc4.txt': 'warm soup',
+      'notes.md': 'ignored markdown file',
+    });
+
+    try {
+      let tick = 0;
+      const engine = new SearchEngine({ clock: () => (tick += 1) });
+
+      const output = await runReplSession(engine, [
+        `index ${corpus.dirPath}`,
+        'stats',
+        'search pillow',
+        'search pillows',
+        'search (pillow OR soup) AND NOT love',
+        'search "brown of pillow"',
+        'search unicorn',
+        'search ---',
+        'search the AND of',
+        'exit',
+      ]);
+
+      const doc1 = join(corpus.dirPath, 'doc1.txt');
+      const doc2 = join(corpus.dirPath, 'doc2.txt');
+      const doc3 = join(corpus.dirPath, 'doc3.txt');
+      const doc4 = join(corpus.dirPath, 'doc4.txt');
+      const notes = join(corpus.dirPath, 'notes.md');
+
+      const expectedTranscript = [
+        'Mini-Lucene Search Engine',
+        `> Warning: skipped ${notes}: Unsupported file format (only .txt files are supported)`,
+        'Indexed 4 documents, 8 unique terms (1.0 ms)',
+        '> Documents: 4',
+        'Unique terms: 8',
+        '> Found 3 documents in 1.0 ms',
+        `1. ${doc1} score=0.41`,
+        '"pillow" - position 4',
+        `2. ${doc2} score=0.36`,
+        '"pillow" - position 2',
+        `3. ${doc3} score=0.28`,
+        '"pillow" - position 6',
+        '> Found 3 documents in 1.0 ms',
+        `1. ${doc1} score=0.41`,
+        '"pillows" - position 4',
+        `2. ${doc2} score=0.36`,
+        '"pillows" - position 2',
+        `3. ${doc3} score=0.28`,
+        '"pillows" - position 6',
+        '> Found 3 documents in 1.0 ms',
+        `1. ${doc4} score=1.39`,
+        '"soup" - position 2',
+        `2. ${doc1} score=0.41`,
+        '"pillow" - position 4',
+        `3. ${doc2} score=0.36`,
+        '"pillow" - position 2',
+        '> Found 1 document in 1.0 ms',
+        `1. ${doc1} score=1.22`,
+        '"brown" - position 2',
+        '"pillow" - position 4',
+        '> Found 0 documents in 1.0 ms',
+        '> Query is empty',
+        '> Query contains only stop words',
+        '> ',
+        'Exiting...',
+        '',
+      ].join('\n');
+
+      expect(output).toStrictEqual(expectedTranscript);
+    } finally {
+      await corpus.cleanup();
+    }
+  });
+
+  test('interactive session robustness: survives uninitialized, filesystem, command, and query parse errors and keeps index intact', async () => {
+    const corpus = await createDiskCorpus({
+      'a.txt': 'people enjoy search',
+      'b.txt': 'warm soup',
+    });
+
+    try {
+      const missingDir = join(corpus.dirPath, 'does-not-exist');
+      const regularFile = join(corpus.dirPath, 'a.txt');
+      const engine = new SearchEngine();
+
+      const output = await runReplSession(engine, [
+        'search people',
+        'stats',
+        `index ${missingDir}`,
+        `index ${regularFile}`,
+        'load docs.bin',
+        'unknown',
+        'index',
+        'search',
+        'stats extra',
+        'exit now',
+        `index ${corpus.dirPath}`,
+        'search AND OR NOT',
+        'search (cat',
+        'search "unclosed',
+        'search ()',
+        'search catt~',
+        `index ${missingDir}`,
+        'stats',
+        'search people',
+        'exit',
+      ]);
+
+      const lines = output.split('\n');
+      expect(lines[0]).toBe('Mini-Lucene Search Engine');
+      expect(output).toContain(
+        '> Error: Index is not initialized. Index a directory or document collection first.\n'.repeat(
+          2,
+        ),
+      );
+      expect(output).toContain(`> Error: Directory "${missingDir}" does not exist\n`);
+      expect(output).toContain(`> Error: Path "${regularFile}" is not a directory\n`);
+      expect(output).toContain('> Unknown command: load\nType "help"\n');
+      expect(output).toContain('> Unknown command: unknown\nType "help"\n');
+      expect(output).toContain('> Usage: index <path>\n');
+      expect(output).toContain('> Usage: search <query>\n');
+      expect(output).toContain('> Usage: stats\n');
+      expect(output).toContain('> Usage: exit\n');
+      expect(output).toContain('> Indexed 2 documents, 5 unique terms (');
+      expect(output).toContain('> Error: Unexpected token "AND": expected operand\n');
+      expect(output).toContain('> Error: Unclosed "(" in query: expected ")"\n');
+      expect(output).toContain('> Error: Unclosed quote in phrase query\n');
+      expect(output).toContain('> Error: Empty parenthesized group "()" is not allowed\n');
+      expect(output).toContain('> Error: Fuzzy search operator "~" is not supported in MVP\n');
+      expect(output).toContain('> Documents: 2\nUnique terms: 5\n');
+      expect(output).toContain(`1. ${regularFile} score=0.64\n"people" - position 1\n`);
+      expect(output.endsWith('> \nExiting...\n')).toBe(true);
+    } finally {
+      await corpus.cleanup();
+    }
+  });
+});
