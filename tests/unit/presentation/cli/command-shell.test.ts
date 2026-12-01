@@ -28,7 +28,6 @@ function createMockEngine(overrides: Partial<ISearchEngine> = {}): ISearchEngine
       documentCount: 0,
       termCount: 0,
       durationMs: 0,
-      skippedFiles: [],
     })),
     search: vi.fn((query: string) => ({
       query,

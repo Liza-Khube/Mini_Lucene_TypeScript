@@ -33,16 +33,8 @@ export class InvertedIndex {
     return this.documentTable.averageLength;
   }
 
-  getAllDocIds(): DocId[] {
-    return this.documentTable.getAllDocIds();
-  }
-
   getDocument(docId: DocId): IDocumentInfo | undefined {
     return this.documentTable.get(docId);
-  }
-
-  hasTerm(term: string): boolean {
-    return this.termDictionary.has(term);
   }
 
   terms(): IterableIterator<string> {
@@ -76,6 +68,7 @@ export class InvertedIndex {
   }
 
   private indexTokens(docId: DocId, tokens: readonly IToken[]): void {
+    const touched = new Set<PostingList>();
     for (const { term, position } of tokens) {
       let postingList = this.termDictionary.get(term);
       if (postingList === undefined) {
@@ -83,6 +76,10 @@ export class InvertedIndex {
         this.termDictionary.set(term, postingList);
       }
       postingList.append(docId, position);
+      touched.add(postingList);
+    }
+    for (const postingList of touched) {
+      postingList.freezeLast();
     }
   }
 }

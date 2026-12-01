@@ -12,7 +12,6 @@ import {
   BASIC_DOCS,
   CORE_DOCS,
   INVALID_BM25_OPTIONS_CASES,
-  INVALID_TOP_K_CASES,
   LARGE_TOP_K_DOCS,
   ORDER_SENSITIVE_DOCS,
   SAMPLE_DOCS,
@@ -441,25 +440,6 @@ describe('Domain Ranking', () => {
 
           expect(caught).toBeInstanceOf(RangeError);
           expect(caught).toMatchObject({ message: expectedMessage });
-        },
-      );
-
-      test.each(INVALID_TOP_K_CASES)(
-        'should throw RangeError when topK is $name even when candidates is empty',
-        ({ topK, expectedMessage }) => {
-          const ranker = new Bm25Ranker(index);
-
-          for (const candidates of [allDocs(3), new Set<DocId>()]) {
-            let caught: unknown;
-            try {
-              ranker.rank(candidates, ['cat'], topK);
-            } catch (error: unknown) {
-              caught = error;
-            }
-
-            expect(caught).toBeInstanceOf(RangeError);
-            expect(caught).toMatchObject({ message: expectedMessage });
-          }
         },
       );
     });

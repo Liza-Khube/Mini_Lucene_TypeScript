@@ -4,6 +4,7 @@ export type {
   IDocumentInput,
   IIndexResult,
   IIndexStats,
+  IIndexSummary,
   ISearchEngine,
   ISearchEngineOptions,
   ISearchHit,

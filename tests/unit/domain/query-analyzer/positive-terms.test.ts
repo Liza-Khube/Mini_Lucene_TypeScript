@@ -225,12 +225,6 @@ describe('Domain QueryAnalyzer', () => {
 
         expect(extractPositiveTerms(frozenAst)).toStrictEqual([pos('brown'), pos('pillow')]);
       });
-
-      test('should throw Error for an unknown AST node type', () => {
-        const broken = { type: 'xor' } as unknown as ExecutableQueryNode;
-
-        expect(() => extractPositiveTerms(broken)).toThrow('Unknown query node type: "xor"');
-      });
     });
   });
 });

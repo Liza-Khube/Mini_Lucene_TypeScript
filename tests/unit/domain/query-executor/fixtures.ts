@@ -52,21 +52,8 @@ export const nestNot = (depth: number, inner: ExecutableQueryNode): ExecutableQu
   Array.from({ length: depth }).reduce<ExecutableQueryNode>((node) => not(node), inner);
 
 function createCursor<T>(items: readonly T[]): ICursor<T> {
-  let index = -1;
   return {
-    hasNext: () => index + 1 < items.length,
-    next: () => {
-      if (index + 1 >= items.length) {
-        index = items.length;
-        return undefined;
-      }
-      index += 1;
-      return items[index];
-    },
-    current: () => (index >= 0 && index < items.length ? items[index] : undefined),
-    reset: () => {
-      index = -1;
-    },
+    hasNext: () => items.length > 0,
     toArray: () => [...items],
     *[Symbol.iterator]() {
       yield* items;

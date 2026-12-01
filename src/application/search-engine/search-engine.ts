@@ -10,18 +10,22 @@ import { QueryExecutor } from '../../domain/query-executor/public-api.js';
 import { parseQuery } from '../../domain/query-parser/public-api.js';
 import {
   Bm25Ranker,
-  MissingDocumentError,
+  DEFAULT_B,
+  DEFAULT_K1,
+  validateBm25Parameters,
+  validateTopK,
   type IBm25Options,
   type IScoredDocument,
 } from '../../domain/ranking/public-api.js';
 import { TextAnalyzer } from '../../domain/text-analyzer/public-api.js';
-import { compareCodePoints, loadDocumentsFromDirectory } from './document-loader.js';
+import { compareUtf16CodeUnits, loadDocumentsFromDirectory } from './document-loader.js';
 import { IndexNotInitializedError } from './errors.js';
 import { collectTermMatches } from './term-matches.js';
 import type {
   IDocumentInput,
   IIndexResult,
   IIndexStats,
+  IIndexSummary,
   ISearchEngine,
   ISearchEngineOptions,
   ISearchHit,
@@ -40,25 +44,6 @@ interface IEngineState {
   readonly ranker: Bm25Ranker;
 }
 
-function validateTopK(topK: number): void {
-  if (!Number.isInteger(topK) || topK < 0) {
-    throw new RangeError(`topK must be a non-negative integer, got ${topK}`);
-  }
-}
-
-function snapshotBm25Options(options?: IBm25Options): IBm25Options {
-  const snapshot: { k1?: number; b?: number } = {};
-  if (options?.k1 !== undefined) {
-    snapshot.k1 = options.k1;
-  }
-  if (options?.b !== undefined) {
-    snapshot.b = options.b;
-  }
-
-  new Bm25Ranker(new InvertedIndex(), snapshot);
-  return snapshot;
-}
-
 function elapsedMs(startTime: number, clock: () => number): number {
   return Math.max(0, clock() - startTime);
 }
@@ -74,8 +59,12 @@ export class SearchEngine implements ISearchEngine {
     const defaultTopK = options.defaultTopK ?? DEFAULT_TOP_K;
     validateTopK(defaultTopK);
 
+    const k1 = options.bm25?.k1 ?? DEFAULT_K1;
+    const b = options.bm25?.b ?? DEFAULT_B;
+    validateBm25Parameters(k1, b);
+
     this.defaultTopK = defaultTopK;
-    this.bm25Options = snapshotBm25Options(options.bm25);
+    this.bm25Options = { k1, b };
     this.clock = options.clock ?? (() => performance.now());
   }
 
@@ -97,9 +86,11 @@ export class SearchEngine implements ISearchEngine {
     };
   }
 
-  indexDocuments(documents: readonly IDocumentInput[]): IIndexResult {
+  indexDocuments(documents: readonly IDocumentInput[]): IIndexSummary {
     const startTime = this.clock();
-    const sortedDocuments = [...documents].sort((a, b) => compareCodePoints(a.source, b.source));
+    const sortedDocuments = [...documents].sort((a, b) =>
+      compareUtf16CodeUnits(a.source, b.source),
+    );
     const nextState = this.buildState(sortedDocuments);
     this.state = nextState;
 
@@ -107,7 +98,6 @@ export class SearchEngine implements ISearchEngine {
       documentCount: nextState.index.documentCount,
       termCount: nextState.index.termCount,
       durationMs: elapsedMs(startTime, this.clock),
-      skippedFiles: [],
     };
   }
 
@@ -207,15 +197,10 @@ export class SearchEngine implements ISearchEngine {
 
     for (let i = 0; i < scored.length; i += 1) {
       const scoredDoc = scored[i]!;
-      const document = index.getDocument(scoredDoc.docId);
-      if (document === undefined) {
-        throw new MissingDocumentError(scoredDoc.docId);
-      }
-
       hits.push({
         rank: i + 1,
         docId: scoredDoc.docId,
-        source: document.source,
+        source: scoredDoc.document.source,
         score: scoredDoc.score,
         matches: collectTermMatches(index, scoredDoc.docId, positiveTerms),
       });

@@ -4,8 +4,6 @@ import {
   type IToken,
 } from '../../../../src/data/inverted-index/public-api.js';
 
-export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-
 export type DocSpec = readonly [source: string, text: string];
 
 export const toTokens = (text: string): IToken[] => {

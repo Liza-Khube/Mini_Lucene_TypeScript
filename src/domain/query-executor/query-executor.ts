@@ -6,7 +6,6 @@ import {
   unionDocIds,
 } from './boolean-operators.js';
 import type { ExecutableQueryNode } from '../query-analyzer/public-api.js';
-import { UnknownQueryNodeError } from './errors.js';
 import { executePhraseQuery } from './phrase-matcher.js';
 import { asSortedDocIds, type SortedDocIds } from './sorted-doc-ids.js';
 import type { IQueryIndex } from './types.js';
@@ -93,7 +92,10 @@ export class QueryExecutor {
         return;
       default: {
         const unexpectedNode: never = node;
-        throw new UnknownQueryNodeError((unexpectedNode as { readonly type?: unknown }).type);
+        // Stryker disable next-line all: internal invariant
+        throw new Error(
+          `Internal error: unknown query node type "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
+        );
       }
     }
   }

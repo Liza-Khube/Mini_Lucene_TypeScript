@@ -8,7 +8,7 @@ import {
   validateBm25Parameters,
 } from './bm25.js';
 import { MissingDocumentError } from './errors.js';
-import { selectTopK, validateTopK } from './top-k.js';
+import { selectTopK } from './top-k.js';
 import type { IBm25Options, IScoredDocument, IScoringIndex } from './types.js';
 
 interface ITermWeight {
@@ -38,10 +38,6 @@ export class Bm25Ranker {
     queryTerms: readonly string[],
     topK?: number,
   ): IScoredDocument[] {
-    if (topK !== undefined) {
-      validateTopK(topK);
-    }
-
     if (candidates.size === 0 || topK === 0) {
       return [];
     }
@@ -51,10 +47,7 @@ export class Bm25Ranker {
     const scored: IScoredDocument[] = [];
 
     for (const docId of candidates) {
-      scored.push({
-        docId,
-        score: this.scoreDocument(docId, termWeights, avgDocLength),
-      });
+      scored.push(this.scoreDocument(docId, termWeights, avgDocLength));
     }
 
     return selectTopK(scored, topK);
@@ -82,14 +75,14 @@ export class Bm25Ranker {
     docId: DocId,
     termWeights: readonly ITermWeight[],
     avgDocLength: number,
-  ): number {
+  ): IScoredDocument {
     const document = this.index.getDocument(docId);
     if (document === undefined) {
       throw new MissingDocumentError(docId);
     }
 
     if (termWeights.length === 0) {
-      return 0;
+      return { docId, score: 0, document };
     }
 
     const lengthNorm = computeLengthNorm(document.length, avgDocLength, this.b);
@@ -104,6 +97,6 @@ export class Bm25Ranker {
       );
     }
 
-    return totalScore;
+    return { docId, score: totalScore, document };
   }
 }

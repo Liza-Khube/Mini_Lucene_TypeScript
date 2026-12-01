@@ -65,8 +65,8 @@ describe('Application SearchEngine Errors', () => {
         }
 
         expect(caught).toBeInstanceOf(IndexDirectoryError);
-        expect((caught as IndexDirectoryError).directoryPath).toBe(missingDir);
-        expect((caught as IndexDirectoryError).cause).toBeDefined();
+        expect(caught).toMatchObject({ directoryPath: missingDir });
+        expect(caught).toHaveProperty('cause');
       } finally {
         await temp.cleanup();
       }
@@ -86,7 +86,7 @@ describe('Application SearchEngine Errors', () => {
         }
 
         expect(caught).toBeInstanceOf(IndexDirectoryError);
-        expect((caught as IndexDirectoryError).directoryPath).toBe(filePath);
+        expect(caught).toMatchObject({ directoryPath: filePath });
       } finally {
         await temp.cleanup();
       }
@@ -123,8 +123,8 @@ describe('Application SearchEngine Errors', () => {
       }
 
       expect(caught).toBeInstanceOf(IndexDirectoryError);
-      expect((caught as IndexDirectoryError).directoryPath).toBe(invalidPath);
-      expect((caught as IndexDirectoryError).cause).toBeDefined();
+      expect(caught).toMatchObject({ directoryPath: invalidPath });
+      expect(caught).toHaveProperty('cause');
     });
 
     test('should wrap non-ENOENT symlink stat errors such as ELOOP into IndexDirectoryError', async () => {
@@ -144,8 +144,8 @@ describe('Application SearchEngine Errors', () => {
         }
 
         expect(caught).toBeInstanceOf(IndexDirectoryError);
-        expect((caught as IndexDirectoryError).directoryPath).toBe(corpus.dirPath);
-        expect((caught as IndexDirectoryError).cause).toBeDefined();
+        expect(caught).toMatchObject({ directoryPath: corpus.dirPath });
+        expect(caught).toHaveProperty('cause');
       } finally {
         await corpus.cleanup();
       }

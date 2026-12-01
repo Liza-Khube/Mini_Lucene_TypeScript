@@ -27,9 +27,6 @@ export interface IPosting {
 
 export interface ICursor<T> extends Iterable<T> {
   hasNext(): boolean;
-  next(): T | undefined;
-  current(): T | undefined;
-  reset(): void;
   toArray(): T[];
   [Symbol.iterator](): IterableIterator<T>;
 }

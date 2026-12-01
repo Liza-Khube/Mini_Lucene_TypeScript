@@ -12,12 +12,6 @@ interface InvalidBm25OptionsCase {
   readonly expectedMessage: string;
 }
 
-interface InvalidTopKCase {
-  readonly name: string;
-  readonly topK: number;
-  readonly expectedMessage: string;
-}
-
 export const INVALID_BM25_OPTIONS_CASES: readonly InvalidBm25OptionsCase[] = [
   {
     name: 'negative k1',
@@ -53,26 +47,6 @@ export const INVALID_BM25_OPTIONS_CASES: readonly InvalidBm25OptionsCase[] = [
     name: 'Infinity b',
     options: { b: Number.POSITIVE_INFINITY },
     expectedMessage: 'b must be a finite number between 0 and 1, got Infinity',
-  },
-];
-
-export const INVALID_TOP_K_CASES: readonly InvalidTopKCase[] = [
-  { name: 'negative', topK: -1, expectedMessage: 'topK must be a non-negative integer, got -1' },
-  {
-    name: 'fractional',
-    topK: 1.5,
-    expectedMessage: 'topK must be a non-negative integer, got 1.5',
-  },
-  { name: 'NaN', topK: Number.NaN, expectedMessage: 'topK must be a non-negative integer, got NaN' },
-  {
-    name: 'positive Infinity',
-    topK: Number.POSITIVE_INFINITY,
-    expectedMessage: 'topK must be a non-negative integer, got Infinity',
-  },
-  {
-    name: 'negative Infinity',
-    topK: Number.NEGATIVE_INFINITY,
-    expectedMessage: 'topK must be a non-negative integer, got -Infinity',
   },
 ];
 

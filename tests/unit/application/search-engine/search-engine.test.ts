@@ -68,7 +68,6 @@ describe('Application SearchEngine', () => {
       expect(indexResult.documentCount).toBe(4);
       expect(indexResult.termCount).toBeGreaterThan(0);
       expect(indexResult.durationMs).toBeGreaterThanOrEqual(0);
-      expect(indexResult.skippedFiles).toStrictEqual([]);
       expect(engine.stats()).toStrictEqual({
         documentCount: indexResult.documentCount,
         termCount: indexResult.termCount,
