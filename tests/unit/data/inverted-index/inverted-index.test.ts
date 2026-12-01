@@ -49,6 +49,27 @@ describe('Data InvertedIndex', () => {
   });
 
   describe('DocId assignment', () => {
+    test('should return 0 for toDocId(0)', () => {
+      expect(toDocId(0)).toBe(0);
+    });
+
+    test.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      'should throw RangeError from toDocId(%s)',
+      (value) => {
+        let caught: unknown;
+        try {
+          toDocId(value);
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({
+          message: `DocId must be a non-negative integer, got ${value}`,
+        });
+      },
+    );
+
     test('should assign DocId 0 to the first added document', () => {
       const index = new InvertedIndex();
 
@@ -150,7 +171,18 @@ describe('Data InvertedIndex', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat'));
 
-      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(DuplicateSourceError);
+      let caught: unknown;
+      try {
+        index.addDocument('a.txt', toTokens('dog'));
+      } catch (error: unknown) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(DuplicateSourceError);
+      expect(caught).toMatchObject({
+        name: 'DuplicateSourceError',
+        message: 'Document source "a.txt" is already indexed',
+      });
     });
 
     test('should leave the index unchanged after rejecting a duplicate', () => {
@@ -198,6 +230,24 @@ describe('Data InvertedIndex', () => {
   });
 
   describe('token position validation', () => {
+    test('should throw InvalidTokenPositionError with name and message on position 0', () => {
+      const index = new InvertedIndex();
+
+      let caught: unknown;
+      try {
+        index.addDocument('a.txt', [{ term: 'cat', position: 0 }]);
+      } catch (error: unknown) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(InvalidTokenPositionError);
+      expect(caught).toMatchObject({
+        name: 'InvalidTokenPositionError',
+        message:
+          'Invalid token position 0: positions must be strictly ascending positive integers (previous: 0)',
+      });
+    });
+
     test.each([
       { name: 'zero position', tokens: [{ term: 'cat', position: 0 }] },
       { name: 'negative position', tokens: [{ term: 'cat', position: -1 }] },

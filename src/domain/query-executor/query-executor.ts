@@ -17,10 +17,11 @@ type EvaluationFrame =
 
 function popValue(values: SortedDocIds[]): SortedDocIds {
   const value = values.pop();
+  // Stryker disable all: unreachable internal invariant
   if (value === undefined) {
-    // Stryker disable next-line all: internal invariant
     throw new Error('Internal error: executor value stack underflow');
   }
+  // Stryker restore all
   return value;
 }
 
@@ -48,18 +49,20 @@ export class QueryExecutor {
         case 'apply':
           this.applyOperator(frame.operator, values);
           break;
+        // Stryker disable all: unreachable internal invariant
         default: {
           const unexpectedFrame: never = frame;
-          // Stryker disable next-line all: internal invariant
           throw new Error(`Internal error: unknown evaluation frame "${String(unexpectedFrame)}"`);
         }
+        // Stryker restore all
       }
     }
 
+    // Stryker disable all: unreachable internal invariant
     if (values.length !== 1) {
-      // Stryker disable next-line all: internal invariant
       throw new Error(`Internal error: expected 1 executor result, got ${values.length}`);
     }
+    // Stryker restore all
 
     return new Set<DocId>(popValue(values));
   }
@@ -90,13 +93,14 @@ export class QueryExecutor {
           stack.push({ kind: 'visit', node: node.left });
         }
         return;
+      // Stryker disable all: unreachable internal invariant
       default: {
         const unexpectedNode: never = node;
-        // Stryker disable next-line all: internal invariant
         throw new Error(
           `Internal error: unknown query node type "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
         );
       }
+      // Stryker restore all
     }
   }
 
@@ -106,10 +110,11 @@ export class QueryExecutor {
     values: SortedDocIds[],
   ): void {
     const leftResult = values[values.length - 1];
+    // Stryker disable all: unreachable internal invariant
     if (leftResult === undefined) {
-      // Stryker disable next-line all: internal invariant
       throw new Error('Internal error: missing left operand for AND');
     }
+    // Stryker restore all
     if (leftResult.length === 0) {
       return;
     }
@@ -149,11 +154,12 @@ export class QueryExecutor {
         values.push(unionDocIds(left, right));
         return;
       }
+      // Stryker disable all: unreachable internal invariant
       default: {
         const unexpectedOperator: never = operator;
-        // Stryker disable next-line all: internal invariant
         throw new Error(`Internal error: unknown operator "${String(unexpectedOperator)}"`);
       }
+      // Stryker restore all
     }
   }
 }

@@ -1,7 +1,16 @@
-import type { InvertedIndex } from './inverted-index.js';
+import type { DocId, ICursor, IDocumentInfo, IPosting } from './types.js';
 import { toDocId } from './types.js';
 
-export function assertIndexConsistent(index: InvertedIndex): void {
+export interface IConsistencyView {
+  readonly documentCount: number;
+  terms(): Iterable<string>;
+  getPostings(term: string): ICursor<IPosting>;
+  getDocumentFrequency(term: string): number;
+  getTermFrequency(term: string, docId: DocId): number;
+  getDocument(docId: DocId): IDocumentInfo | undefined;
+}
+
+export function assertIndexConsistent(index: IConsistencyView): void {
   let totalTf = 0;
 
   for (const term of index.terms()) {

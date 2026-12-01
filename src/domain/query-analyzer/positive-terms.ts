@@ -43,12 +43,14 @@ export function extractPositiveTerms(ast: ExecutableQueryNode): IPositiveTerm[] 
         stack.push({ node: node.right, negated });
         stack.push({ node: node.left, negated });
         break;
+      // Stryker disable all: unreachable internal invariant
       default: {
         const unexpectedNode: never = node;
         throw new Error(
-          `Unknown query node type: "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
+          `Internal error: unknown query node type "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
         );
       }
+      // Stryker restore all
     }
   }
 

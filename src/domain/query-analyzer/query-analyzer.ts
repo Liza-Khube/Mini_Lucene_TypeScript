@@ -13,10 +13,11 @@ type AnalysisFrame =
 
 function popResult(results: AnalysisResult[]): AnalysisResult {
   const value = results.pop();
+  // Stryker disable all: unreachable internal invariant
   if (value === undefined) {
-    // Stryker disable next-line all: internal invariant
     throw new Error('Internal error: analyzer result stack underflow');
   }
+  // Stryker restore all
   return value;
 }
 
@@ -72,13 +73,14 @@ function visitAnalyzeNode(
       stack.push({ kind: 'visit', node: node.right });
       stack.push({ kind: 'visit', node: node.left });
       return;
+    // Stryker disable all: unreachable internal invariant
     default: {
       const unexpectedNode: never = node;
-      // Stryker disable next-line all: internal invariant
       throw new Error(
         `Unknown query node type: "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
       );
     }
+    // Stryker restore all
   }
 }
 
@@ -103,27 +105,31 @@ export function analyzeQuery(ast: QueryNode): AnalyzedQuery {
           results.push(combineBinary(frame.operator, left, right));
         }
         break;
+      // Stryker disable all: unreachable internal invariant
       default: {
         const unexpectedFrame: never = frame;
-        // Stryker disable next-line all: internal invariant
         throw new Error(`Internal error: unknown analysis frame "${String(unexpectedFrame)}"`);
       }
+      // Stryker restore all
     }
   }
 
+  // Stryker disable all: unreachable internal invariant
   if (results.length !== 1) {
-    // Stryker disable next-line all: internal invariant
     throw new Error(`Internal error: expected 1 analyzer result, got ${results.length}`);
   }
+  // Stryker restore all
 
   const root = popResult(results);
   if (root === VANISHED) {
     return { kind: 'stop-words-only' };
   }
 
+  // Stryker disable all: test-only invariant check hook
   if (invariantChecksEnabled()) {
     assertValidExecutableQuery(root);
   }
+  // Stryker restore all
 
   return { kind: 'query', node: root };
 }

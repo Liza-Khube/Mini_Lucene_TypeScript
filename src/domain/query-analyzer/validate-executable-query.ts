@@ -51,12 +51,14 @@ export function assertValidExecutableQuery(root: ExecutableQueryNode): void {
         stack.push(node.right);
         stack.push(node.left);
         break;
+      // Stryker disable all: unreachable internal invariant
       default: {
         const unexpectedNode: never = node;
         throw new Error(
           `Invalid executable query: unknown node type "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
         );
       }
+      // Stryker restore all
     }
   }
 }

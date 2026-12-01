@@ -2,4 +2,4 @@ export type { DocId, ICursor, IDocumentInfo, IPosting, IToken } from './types.js
 export { toDocId } from './types.js';
 export { DuplicateSourceError, InvalidTokenPositionError } from './errors.js';
 export { InvertedIndex } from './inverted-index.js';
-export { assertIndexConsistent } from './consistency.js';
+export { assertIndexConsistent, type IConsistencyView } from './consistency.js';
