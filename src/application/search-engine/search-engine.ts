@@ -116,32 +116,38 @@ export class SearchEngine implements ISearchEngine {
     validateTopK(topK);
 
     const startTime = this.clock();
-    const rawAst = parseQuery(query);
-    if (rawAst === null) {
-      return {
-        query,
-        status: 'empty-query',
-        message: EMPTY_QUERY_MESSAGE,
-        totalHits: 0,
-        hits: [],
-        durationMs: elapsedMs(startTime, this.clock),
-      };
+    const parsed = parseQuery(query);
+    switch (parsed.kind) {
+      case 'empty':
+        return {
+          query,
+          status: 'empty-query',
+          message: EMPTY_QUERY_MESSAGE,
+          totalHits: 0,
+          hits: [],
+          durationMs: elapsedMs(startTime, this.clock),
+        };
+      case 'query':
+        break;
     }
 
-    const executableAst = analyzeQuery(rawAst);
-    if (executableAst === null) {
-      return {
-        query,
-        status: 'stop-words-only',
-        message: STOP_WORDS_ONLY_MESSAGE,
-        totalHits: 0,
-        hits: [],
-        durationMs: elapsedMs(startTime, this.clock),
-      };
+    const analyzed = analyzeQuery(parsed.ast);
+    switch (analyzed.kind) {
+      case 'stop-words-only':
+        return {
+          query,
+          status: 'stop-words-only',
+          message: STOP_WORDS_ONLY_MESSAGE,
+          totalHits: 0,
+          hits: [],
+          durationMs: elapsedMs(startTime, this.clock),
+        };
+      case 'query':
+        break;
     }
 
-    const candidates = state.executor.execute(executableAst);
-    const positiveTerms = extractPositiveTerms(executableAst);
+    const candidates = state.executor.execute(analyzed.node);
+    const positiveTerms = extractPositiveTerms(analyzed.node);
     const scored = state.ranker.rank(
       candidates,
       positiveTerms.map((term) => term.indexedTerm),

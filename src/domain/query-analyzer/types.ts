@@ -15,3 +15,7 @@ export type ExecutableQueryNode =
   | { readonly type: 'and'; readonly left: ExecutableQueryNode; readonly right: ExecutableQueryNode }
   | { readonly type: 'or'; readonly left: ExecutableQueryNode; readonly right: ExecutableQueryNode }
   | { readonly type: 'not'; readonly operand: ExecutableQueryNode };
+
+export type AnalyzedQuery =
+  | { readonly kind: 'stop-words-only' }
+  | { readonly kind: 'query'; readonly node: ExecutableQueryNode };

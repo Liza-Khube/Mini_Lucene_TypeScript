@@ -15,11 +15,7 @@ function recordPositiveTerm(
   }
 }
 
-export function extractPositiveTerms(ast: ExecutableQueryNode | null): IPositiveTerm[] {
-  if (ast === null) {
-    return [];
-  }
-
+export function extractPositiveTerms(ast: ExecutableQueryNode): IPositiveTerm[] {
   const stack: ITraversalFrame[] = [{ node: ast, negated: false }];
   const byIndexedTerm = new Map<string, IPositiveTerm>();
 

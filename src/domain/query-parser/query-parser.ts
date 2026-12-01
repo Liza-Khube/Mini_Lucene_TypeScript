@@ -1,6 +1,6 @@
 import { ParseError } from './error.js';
 import { tokenizeQuery, type QueryToken } from './query-lexer.js';
-import type { QueryNode } from './types.js';
+import type { ParsedQuery, QueryNode } from './types.js';
 
 export const MAX_NESTING_DEPTH = 50;
 
@@ -129,10 +129,10 @@ class RecursiveDescentParser {
   }
 }
 
-export function parseQuery(query: string): QueryNode | null {
+export function parseQuery(query: string): ParsedQuery {
   const tokens = tokenizeQuery(query);
   if (tokens.length === 0) {
-    return null;
+    return { kind: 'empty' };
   }
-  return new RecursiveDescentParser(tokens).parse();
+  return { kind: 'query', ast: new RecursiveDescentParser(tokens).parse() };
 }

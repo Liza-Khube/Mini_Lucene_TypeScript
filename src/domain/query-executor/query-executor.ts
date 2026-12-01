@@ -15,6 +15,15 @@ type EvaluationFrame =
   | { readonly kind: 'and-right'; readonly right: ExecutableQueryNode }
   | { readonly kind: 'apply'; readonly operator: 'not' | 'and' | 'or' | 'subtract' };
 
+function popValue(values: DocId[][]): DocId[] {
+  const value = values.pop();
+  if (value === undefined) {
+    // Stryker disable next-line all: internal invariant
+    throw new Error('Internal error: executor value stack underflow');
+  }
+  return value;
+}
+
 function executeTermQuery(term: string, index: IQueryIndex): DocId[] {
   return Array.from(index.getPostings(term), (posting) => posting.docId);
 }
@@ -29,16 +38,30 @@ export class QueryExecutor {
     while (stack.length > 0) {
       const frame = stack.pop()!;
 
-      if (frame.kind === 'visit') {
-        this.visitNode(frame.node, stack, values);
-      } else if (frame.kind === 'and-right') {
-        this.scheduleAndRight(frame.right, stack, values);
-      } else {
-        this.applyOperator(frame.operator, values);
+      switch (frame.kind) {
+        case 'visit':
+          this.visitNode(frame.node, stack, values);
+          break;
+        case 'and-right':
+          this.scheduleAndRight(frame.right, stack, values);
+          break;
+        case 'apply':
+          this.applyOperator(frame.operator, values);
+          break;
+        default: {
+          const unexpectedFrame: never = frame;
+          // Stryker disable next-line all: internal invariant
+          throw new Error(`Internal error: unknown evaluation frame "${String(unexpectedFrame)}"`);
+        }
       }
     }
 
-    return new Set<DocId>(values.pop());
+    if (values.length !== 1) {
+      // Stryker disable next-line all: internal invariant
+      throw new Error(`Internal error: expected 1 executor result, got ${values.length}`);
+    }
+
+    return new Set<DocId>(popValue(values));
   }
 
   private visitNode(node: ExecutableQueryNode, stack: EvaluationFrame[], values: DocId[][]): void {
@@ -79,7 +102,11 @@ export class QueryExecutor {
     stack: EvaluationFrame[],
     values: DocId[][],
   ): void {
-    const leftResult = values[values.length - 1]!;
+    const leftResult = values[values.length - 1];
+    if (leftResult === undefined) {
+      // Stryker disable next-line all: internal invariant
+      throw new Error('Internal error: missing left operand for AND');
+    }
     if (leftResult.length === 0) {
       return;
     }
@@ -95,20 +122,35 @@ export class QueryExecutor {
   }
 
   private applyOperator(operator: 'not' | 'and' | 'or' | 'subtract', values: DocId[][]): void {
-    if (operator === 'not') {
-      const excluded = values.pop()!;
-      values.push(complementDocIds(excluded, this.index.documentCount));
-      return;
+    switch (operator) {
+      case 'not': {
+        const excluded = popValue(values);
+        values.push(complementDocIds(excluded, this.index.documentCount));
+        return;
+      }
+      case 'subtract': {
+        const right = popValue(values);
+        const left = popValue(values);
+        values.push(subtractDocIds(left, right));
+        return;
+      }
+      case 'and': {
+        const right = popValue(values);
+        const left = popValue(values);
+        values.push(intersectDocIds(left, right));
+        return;
+      }
+      case 'or': {
+        const right = popValue(values);
+        const left = popValue(values);
+        values.push(unionDocIds(left, right));
+        return;
+      }
+      default: {
+        const unexpectedOperator: never = operator;
+        // Stryker disable next-line all: internal invariant
+        throw new Error(`Internal error: unknown operator "${String(unexpectedOperator)}"`);
+      }
     }
-
-    const right = values.pop()!;
-    const left = values.pop()!;
-
-    if (operator === 'subtract') {
-      values.push(subtractDocIds(left, right));
-      return;
-    }
-
-    values.push(operator === 'and' ? intersectDocIds(left, right) : unionDocIds(left, right));
   }
 }

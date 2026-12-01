@@ -1,4 +1,7 @@
-import type { QueryNode } from '../../../../src/domain/query-parser/public-api.js';
+import type { ParsedQuery, QueryNode } from '../../../../src/domain/query-parser/public-api.js';
+
+export const EMPTY: ParsedQuery = { kind: 'empty' };
+export const parsed = (ast: QueryNode): ParsedQuery => ({ kind: 'query', ast });
 
 export const term = (value: string): QueryNode => ({ type: 'term', value });
 export const phrase = (...terms: string[]): QueryNode => ({ type: 'phrase', terms });

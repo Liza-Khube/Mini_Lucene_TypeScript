@@ -8,8 +8,17 @@ import {
 } from '../../../../src/domain/query-analyzer/public-api.js';
 import { MAX_NESTING_DEPTH, parseQuery } from '../../../../src/domain/query-parser/public-api.js';
 
-const fromQuery = (query: string): IPositiveTerm[] =>
-  extractPositiveTerms(analyzeQuery(parseQuery(query)));
+const fromQuery = (query: string): IPositiveTerm[] => {
+  const parsed = parseQuery(query);
+  if (parsed.kind === 'empty') {
+    return [];
+  }
+  const analyzed = analyzeQuery(parsed.ast);
+  if (analyzed.kind === 'stop-words-only') {
+    return [];
+  }
+  return extractPositiveTerms(analyzed.node);
+};
 
 const pos = (indexedTerm: string, surface = indexedTerm): IPositiveTerm => ({
   indexedTerm,
@@ -32,11 +41,7 @@ const nestNot = (depth: number, inner: ExecutableQueryNode): ExecutableQueryNode
 
 describe('Domain QueryAnalyzer', () => {
   describe(extractPositiveTerms.name, () => {
-    describe('empty and null inputs', () => {
-      test('should return [] when input AST is null', () => {
-        expect(extractPositiveTerms(null)).toStrictEqual([]);
-      });
-
+    describe('empty inputs', () => {
       test.each([
         { name: 'blank query', query: '' },
         { name: 'stop-word-only AND query', query: 'the AND of' },
@@ -192,9 +197,14 @@ describe('Domain QueryAnalyzer', () => {
 
     describe('contract and errors', () => {
       test('should be deterministic across repeated calls', () => {
-        const ast = analyzeQuery(parseQuery('(cats OR "brown pillows") AND NOT dogs'));
+        const parsed = parseQuery('(cats OR "brown pillows") AND NOT dogs');
+        if (parsed.kind === 'empty') throw new Error('Expected query');
+        const analyzed = analyzeQuery(parsed.ast);
+        if (analyzed.kind === 'stop-words-only') throw new Error('Expected query');
 
-        expect(extractPositiveTerms(ast)).toStrictEqual(extractPositiveTerms(ast));
+        expect(extractPositiveTerms(analyzed.node)).toStrictEqual(
+          extractPositiveTerms(analyzed.node),
+        );
       });
 
       test('should not mutate the input AST', () => {
