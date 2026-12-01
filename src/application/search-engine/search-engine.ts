@@ -1,8 +1,12 @@
 import { performance } from 'node:perf_hooks';
 import { InvertedIndex } from '../../data/inverted-index/public-api.js';
-import { analyzeQuery, extractPositiveTerms } from '../../domain/query-analyzer/public-api.js';
+import {
+  analyzeQuery,
+  extractPositiveTerms,
+  type IPositiveTerm,
+} from '../../domain/query-analyzer/public-api.js';
 import { QueryExecutor } from '../../domain/query-executor/public-api.js';
-import { parseQuery, type QueryNode } from '../../domain/query-parser/public-api.js';
+import { parseQuery } from '../../domain/query-parser/public-api.js';
 import {
   Bm25Ranker,
   MissingDocumentError,
@@ -12,7 +16,7 @@ import {
 import { TextAnalyzer } from '../../domain/text-analyzer/public-api.js';
 import { compareCodePoints, loadDocumentsFromDirectory } from './document-loader.js';
 import { IndexNotInitializedError } from './errors.js';
-import { collectTermMatches, mapPositiveDisplayTerms } from './term-matches.js';
+import { collectTermMatches } from './term-matches.js';
 import type {
   IDocumentInput,
   IIndexResult,
@@ -138,8 +142,12 @@ export class SearchEngine implements ISearchEngine {
 
     const candidates = state.executor.execute(executableAst);
     const positiveTerms = extractPositiveTerms(executableAst);
-    const scored = state.ranker.rank(candidates, positiveTerms, topK);
-    const hits = this.buildHits(state.index, scored, rawAst, positiveTerms);
+    const scored = state.ranker.rank(
+      candidates,
+      positiveTerms.map((term) => term.indexedTerm),
+      topK,
+    );
+    const hits = this.buildHits(state.index, scored, positiveTerms);
 
     return {
       query,
@@ -182,11 +190,8 @@ export class SearchEngine implements ISearchEngine {
   private buildHits(
     index: InvertedIndex,
     scored: readonly IScoredDocument[],
-    rawAst: QueryNode,
-    positiveTerms: readonly string[],
+    positiveTerms: readonly IPositiveTerm[],
   ): ISearchHit[] {
-    const displayTerms =
-      scored.length > 0 ? mapPositiveDisplayTerms(rawAst) : new Map<string, string>();
     const hits: ISearchHit[] = [];
 
     for (let i = 0; i < scored.length; i += 1) {
@@ -201,7 +206,7 @@ export class SearchEngine implements ISearchEngine {
         docId: scoredDoc.docId,
         source: document.source,
         score: scoredDoc.score,
-        matches: collectTermMatches(index, scoredDoc.docId, positiveTerms, displayTerms),
+        matches: collectTermMatches(index, scoredDoc.docId, positiveTerms),
       });
     }
 

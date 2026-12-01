@@ -1,17 +1,27 @@
-import type { ExecutableQueryNode } from './types.js';
+import type { ExecutableQueryNode, IPositiveTerm } from './types.js';
 
 interface ITraversalFrame {
   readonly node: ExecutableQueryNode;
   readonly negated: boolean;
 }
 
-export function extractPositiveTerms(ast: ExecutableQueryNode | null): string[] {
+function recordPositiveTerm(
+  byIndexedTerm: Map<string, IPositiveTerm>,
+  indexedTerm: string,
+  surface: string,
+): void {
+  if (!byIndexedTerm.has(indexedTerm)) {
+    byIndexedTerm.set(indexedTerm, { indexedTerm, surface });
+  }
+}
+
+export function extractPositiveTerms(ast: ExecutableQueryNode | null): IPositiveTerm[] {
   if (ast === null) {
     return [];
   }
 
   const stack: ITraversalFrame[] = [{ node: ast, negated: false }];
-  const terms = new Set<string>();
+  const byIndexedTerm = new Map<string, IPositiveTerm>();
 
   while (stack.length > 0) {
     const { node, negated } = stack.pop()!;
@@ -19,13 +29,13 @@ export function extractPositiveTerms(ast: ExecutableQueryNode | null): string[] 
     switch (node.type) {
       case 'term':
         if (!negated) {
-          terms.add(node.value);
+          recordPositiveTerm(byIndexedTerm, node.value, node.surface);
         }
         break;
       case 'phrase':
         if (!negated) {
           for (const phraseTerm of node.terms) {
-            terms.add(phraseTerm.value);
+            recordPositiveTerm(byIndexedTerm, phraseTerm.value, phraseTerm.surface);
           }
         }
         break;
@@ -46,5 +56,5 @@ export function extractPositiveTerms(ast: ExecutableQueryNode | null): string[] 
     }
   }
 
-  return [...terms];
+  return [...byIndexedTerm.values()];
 }

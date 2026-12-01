@@ -506,6 +506,53 @@ describe('Application SearchEngine', () => {
       ]);
     });
 
+    test('should find a word typed with U+212A KELVIN SIGN, which lower-cases to "k" in documents and queries alike', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'kelvin.txt', rawText: 'kelvin scale' }]);
+
+      expect(engine.search('\u212Aelvin').hits.map((hit) => hit.source)).toStrictEqual([
+        'kelvin.txt',
+      ]);
+    });
+
+    test('should find a document indexed with U+0130 using a U+0130 query', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'ik.txt', rawText: '\u0130k' }]);
+
+      expect(engine.search('\u0130').hits.map((hit) => hit.source)).toStrictEqual(['ik.txt']);
+    });
+
+    test('should treat a hyphenated query word as a phrase rather than an unordered AND', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'a.txt', rawText: 'send e-mail' },
+        { source: 'b.txt', rawText: 'mail from e' },
+      ]);
+
+      expect(engine.search('e-mail').hits.map((hit) => hit.source)).toStrictEqual(['a.txt']);
+    });
+
+    test.each(['\u212Aelvin', '\u0130k', 'e-mail', 'state-of-the-art', 'Cat', 'z9'])(
+      'should return the same sources for word %j and its quoted phrase form',
+      (word) => {
+        const engine = new SearchEngine();
+        engine.indexDocuments([
+          { source: '1.txt', rawText: 'kelvin scale' },
+          { source: '2.txt', rawText: '\u0130k city' },
+          { source: '3.txt', rawText: 'send e-mail today' },
+          { source: '4.txt', rawText: 'mail from e' },
+          { source: '5.txt', rawText: 'state of the art design' },
+          { source: '6.txt', rawText: 'art of state' },
+          { source: '7.txt', rawText: 'Cat z9' },
+        ]);
+
+        const wordSources = engine.search(word).hits.map((hit) => hit.source);
+        const phraseSources = engine.search(`"${word}"`).hits.map((hit) => hit.source);
+
+        expect(wordSources).toStrictEqual(phraseSources);
+      },
+    );
+
     test('should return empty hits for missing terms without throwing', () => {
       const engine = new SearchEngine();
       engine.indexDocuments(README_CORPUS);

@@ -1,3 +1,4 @@
+import { tokenize } from '../text-analyzer/public-api.js';
 import { ParseError } from './error.js';
 
 export type QueryToken =
@@ -9,15 +10,30 @@ export type QueryToken =
   | { readonly type: 'LPAREN' }
   | { readonly type: 'RPAREN' };
 
-function isAsciiAlnum(ch: string): boolean {
-  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+function isWordBoundary(ch: string): boolean {
+  return ch === '"' || ch === '(' || ch === ')' || ch === '~' || /\s/.test(ch);
 }
 
-function toKeywordOrTermToken(rawWord: string): QueryToken {
-  if (rawWord === 'AND') return { type: 'AND' };
-  if (rawWord === 'OR') return { type: 'OR' };
-  if (rawWord === 'NOT') return { type: 'NOT' };
-  return { type: 'TERM', value: rawWord.toLowerCase() };
+function pushWordToken(rawWord: string, tokens: QueryToken[]): void {
+  if (rawWord === 'AND') {
+    tokens.push({ type: 'AND' });
+    return;
+  }
+  if (rawWord === 'OR') {
+    tokens.push({ type: 'OR' });
+    return;
+  }
+  if (rawWord === 'NOT') {
+    tokens.push({ type: 'NOT' });
+    return;
+  }
+
+  const terms = tokenize(rawWord).map((token) => token.term);
+  if (terms.length === 1) {
+    tokens.push({ type: 'TERM', value: terms[0]! });
+  } else if (terms.length > 1) {
+    tokens.push({ type: 'PHRASE', terms });
+  }
 }
 
 export function tokenizeQuery(query: string): QueryToken[] {
@@ -43,6 +59,11 @@ export function tokenizeQuery(query: string): QueryToken[] {
       continue;
     }
 
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+
     if (ch === '"') {
       const closeIndex = query.indexOf('"', i + 1);
       if (closeIndex === -1) {
@@ -50,7 +71,7 @@ export function tokenizeQuery(query: string): QueryToken[] {
       }
 
       const rawPhrase = query.slice(i + 1, closeIndex);
-      const terms = Array.from(rawPhrase.toLowerCase().matchAll(/[a-z0-9]+/g), (match) => match[0]);
+      const terms = tokenize(rawPhrase).map((token) => token.term);
       if (terms.length === 0) {
         throw new ParseError('Phrase query must contain at least one term');
       }
@@ -60,16 +81,11 @@ export function tokenizeQuery(query: string): QueryToken[] {
       continue;
     }
 
-    if (isAsciiAlnum(ch)) {
-      const start = i;
-      while (i < query.length && isAsciiAlnum(query.charAt(i))) {
-        i += 1;
-      }
-      tokens.push(toKeywordOrTermToken(query.slice(start, i)));
-      continue;
+    const start = i;
+    while (i < query.length && !isWordBoundary(query.charAt(i))) {
+      i += 1;
     }
-
-    i += 1;
+    pushWordToken(query.slice(start, i), tokens);
   }
 
   return tokens;

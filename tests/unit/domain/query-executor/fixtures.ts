@@ -17,11 +17,17 @@ export interface QueryCase {
 
 export const STOP_WORD_SLOT = '_';
 
-export const term = (value: string): ExecutableQueryNode => ({ type: 'term', value });
+export const term = (value: string): ExecutableQueryNode => ({
+  type: 'term',
+  value,
+  surface: value,
+});
 
 export const phrase = (...slots: Array<string | null>): ExecutableQueryNode => ({
   type: 'phrase',
-  terms: slots.flatMap((value, offset) => (value === null ? [] : [{ value, offset }])),
+  terms: slots.flatMap((value, offset) =>
+    value === null ? [] : [{ value, offset, surface: value }],
+  ),
 });
 
 export const and = (

@@ -7,20 +7,19 @@ type AnalyzeFrame =
   | { readonly kind: 'apply'; readonly operator: 'not' | 'and' | 'or' };
 
 function analyzeTerm(rawTerm: string): ExecutableQueryNode | null {
-  const normalized = rawTerm.toLowerCase();
-  if (normalized === '' || isStopWord(normalized)) {
+  if (isStopWord(rawTerm)) {
     return null;
   }
-  return { type: 'term', value: stem(normalized) };
+  return { type: 'term', value: stem(rawTerm), surface: rawTerm };
 }
 
 function analyzePhrase(rawTerms: readonly string[]): ExecutableQueryNode | null {
   const terms: IPhraseTerm[] = [];
 
   for (let offset = 0; offset < rawTerms.length; offset += 1) {
-    const normalized = rawTerms[offset]!.toLowerCase();
-    if (normalized !== '' && !isStopWord(normalized)) {
-      terms.push({ value: stem(normalized), offset });
+    const rawTerm = rawTerms[offset]!;
+    if (!isStopWord(rawTerm)) {
+      terms.push({ value: stem(rawTerm), offset, surface: rawTerm });
     }
   }
 

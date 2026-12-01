@@ -51,23 +51,41 @@ describe('Domain QueryParser', () => {
         { query: 'cat2', expected: 'cat2' },
         { query: '2024', expected: '2024' },
         { query: 'c4t', expected: 'c4t' },
+        { query: 'zebra9', expected: 'zebra9' },
+        { query: 'AZ09', expected: 'az09' },
+        { query: '\u212Aelvin', expected: 'kelvin' },
       ])('should parse $query into a term node with value "$expected"', ({ query, expected }) => {
         expect(parseQuery(query)).toStrictEqual(term(expected));
       });
 
       test.each([
-        { query: 'cat-dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat,dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat.dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat_dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat/dog', expected: and(term('cat'), term('dog')) },
-        { query: "don't", expected: and(term('don'), term('t')) },
+        { query: '\u0130stanbul', expected: phrase('i', 'stanbul') },
+        { query: 'e-mail', expected: phrase('e', 'mail') },
+        { query: 'rock-OR-roll', expected: phrase('rock', 'or', 'roll') },
+        { query: 'NOT-cat', expected: phrase('not', 'cat') },
+        { query: 'a`b', expected: phrase('a', 'b') },
+        { query: 'a{b', expected: phrase('a', 'b') },
+        { query: 'a@b', expected: phrase('a', 'b') },
+        { query: 'a[b', expected: phrase('a', 'b') },
+        { query: 'a/b', expected: phrase('a', 'b') },
+        { query: 'a:b', expected: phrase('a', 'b') },
+      ])('should tokenize $query like documents into $expected', ({ query, expected }) => {
+        expect(parseQuery(query)).toStrictEqual(expected);
+      });
+
+      test.each([
+        { query: 'cat-dog', expected: phrase('cat', 'dog') },
+        { query: 'cat,dog', expected: phrase('cat', 'dog') },
+        { query: 'cat.dog', expected: phrase('cat', 'dog') },
+        { query: 'cat_dog', expected: phrase('cat', 'dog') },
+        { query: 'cat/dog', expected: phrase('cat', 'dog') },
+        { query: "don't", expected: phrase('don', 't') },
         { query: 'café', expected: term('caf') },
-        { query: 'naïve', expected: and(term('na'), term('ve')) },
+        { query: 'naïve', expected: phrase('na', 've') },
         { query: '🐱 cat', expected: term('cat') },
         { query: 'кіт cat', expected: term('cat') },
       ])(
-        'should treat every character outside a-z0-9 as a separator in $query',
+        'should tokenize punctuation-joined characters in $query into a phrase or term like documents',
         ({ query, expected }) => {
           expect(parseQuery(query)).toStrictEqual(expected);
         },

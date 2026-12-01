@@ -12,18 +12,19 @@ describe('Domain QueryAnalyzer', () => {
     describe('terms', () => {
       test.each([
         { raw: 'pillows', expected: 'pillow' },
-        { raw: 'People', expected: 'peopl' },
+        { raw: 'people', expected: 'peopl' },
         { raw: 'running', expected: 'run' },
         { raw: 'cats', expected: 'cat' },
       ])('should normalize and stem "$raw" to "$expected"', ({ raw, expected }) => {
         expect(analyzeQuery({ type: 'term', value: raw })).toStrictEqual({
           type: 'term',
           value: expected,
+          surface: raw,
         });
       });
 
-      test.each(['the', 'and', 'or', 'not', 'of', 'in', 'THE', ''])(
-        'should drop stop-word or empty term %j by returning null',
+      test.each(['the', 'and', 'or', 'not', 'of', 'in'])(
+        'should drop stop-word term %j by returning null',
         (raw) => {
           expect(analyzeQuery({ type: 'term', value: raw })).toBeNull();
         },
@@ -35,8 +36,8 @@ describe('Domain QueryAnalyzer', () => {
         expect(analyzeQuery(parseQuery('"brown pillows"'))).toStrictEqual({
           type: 'phrase',
           terms: [
-            { value: 'brown', offset: 0 },
-            { value: 'pillow', offset: 1 },
+            { value: 'brown', offset: 0, surface: 'brown' },
+            { value: 'pillow', offset: 1, surface: 'pillows' },
           ],
         });
       });
@@ -45,8 +46,8 @@ describe('Domain QueryAnalyzer', () => {
         expect(analyzeQuery(parseQuery('"the brown of pillows in"'))).toStrictEqual({
           type: 'phrase',
           terms: [
-            { value: 'brown', offset: 1 },
-            { value: 'pillow', offset: 3 },
+            { value: 'brown', offset: 1, surface: 'brown' },
+            { value: 'pillow', offset: 3, surface: 'pillows' },
           ],
         });
       });
@@ -54,29 +55,24 @@ describe('Domain QueryAnalyzer', () => {
       test('should return null for a phrase containing only stop words', () => {
         expect(analyzeQuery(parseQuery('"the and of"'))).toBeNull();
       });
-
-      test('should drop empty strings inside manual phrase node while keeping offsets', () => {
-        expect(analyzeQuery({ type: 'phrase', terms: ['', 'cats'] })).toStrictEqual({
-          type: 'phrase',
-          terms: [{ value: 'cat', offset: 1 }],
-        });
-      });
     });
 
     describe('boolean pruning', () => {
       test('should drop stop-word operands from implicit and explicit AND', () => {
         expect(analyzeQuery(parseQuery('people and soup'))).toStrictEqual({
           type: 'and',
-          left: { type: 'term', value: 'peopl' },
-          right: { type: 'term', value: 'soup' },
+          left: { type: 'term', value: 'peopl', surface: 'people' },
+          right: { type: 'term', value: 'soup', surface: 'soup' },
         });
         expect(analyzeQuery(parseQuery('the AND cats'))).toStrictEqual({
           type: 'term',
           value: 'cat',
+          surface: 'cats',
         });
         expect(analyzeQuery(parseQuery('cats AND of'))).toStrictEqual({
           type: 'term',
           value: 'cat',
+          surface: 'cats',
         });
       });
 
@@ -84,10 +80,12 @@ describe('Domain QueryAnalyzer', () => {
         expect(analyzeQuery(parseQuery('the OR dogs'))).toStrictEqual({
           type: 'term',
           value: 'dog',
+          surface: 'dogs',
         });
         expect(analyzeQuery(parseQuery('dogs OR in'))).toStrictEqual({
           type: 'term',
           value: 'dog',
+          surface: 'dogs',
         });
       });
 
@@ -101,7 +99,7 @@ describe('Domain QueryAnalyzer', () => {
         expect(analyzeQuery(parseQuery('NOT "the and of"'))).toBeNull();
         expect(analyzeQuery(parseQuery('NOT cats'))).toStrictEqual({
           type: 'not',
-          operand: { type: 'term', value: 'cat' },
+          operand: { type: 'term', value: 'cat', surface: 'cats' },
         });
       });
 
@@ -109,6 +107,7 @@ describe('Domain QueryAnalyzer', () => {
         expect(analyzeQuery(parseQuery('(the AND of) OR (cats AND NOT in)'))).toStrictEqual({
           type: 'term',
           value: 'cat',
+          surface: 'cats',
         });
       });
     });
