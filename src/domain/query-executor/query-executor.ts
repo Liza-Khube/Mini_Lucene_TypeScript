@@ -8,6 +8,7 @@ import {
 import type { ExecutableQueryNode } from '../query-analyzer/public-api.js';
 import { UnknownQueryNodeError } from './errors.js';
 import { executePhraseQuery } from './phrase-matcher.js';
+import { asSortedDocIds, type SortedDocIds } from './sorted-doc-ids.js';
 import type { IQueryIndex } from './types.js';
 
 type EvaluationFrame =
@@ -15,7 +16,7 @@ type EvaluationFrame =
   | { readonly kind: 'and-right'; readonly right: ExecutableQueryNode }
   | { readonly kind: 'apply'; readonly operator: 'not' | 'and' | 'or' | 'subtract' };
 
-function popValue(values: DocId[][]): DocId[] {
+function popValue(values: SortedDocIds[]): SortedDocIds {
   const value = values.pop();
   if (value === undefined) {
     // Stryker disable next-line all: internal invariant
@@ -24,8 +25,8 @@ function popValue(values: DocId[][]): DocId[] {
   return value;
 }
 
-function executeTermQuery(term: string, index: IQueryIndex): DocId[] {
-  return Array.from(index.getPostings(term), (posting) => posting.docId);
+function executeTermQuery(term: string, index: IQueryIndex): SortedDocIds {
+  return asSortedDocIds(Array.from(index.getPostings(term), (posting) => posting.docId));
 }
 
 export class QueryExecutor {
@@ -33,7 +34,7 @@ export class QueryExecutor {
 
   execute(ast: ExecutableQueryNode): Set<DocId> {
     const stack: EvaluationFrame[] = [{ kind: 'visit', node: ast }];
-    const values: DocId[][] = [];
+    const values: SortedDocIds[] = [];
 
     while (stack.length > 0) {
       const frame = stack.pop()!;
@@ -64,7 +65,7 @@ export class QueryExecutor {
     return new Set<DocId>(popValue(values));
   }
 
-  private visitNode(node: ExecutableQueryNode, stack: EvaluationFrame[], values: DocId[][]): void {
+  private visitNode(node: ExecutableQueryNode, stack: EvaluationFrame[], values: SortedDocIds[]): void {
     switch (node.type) {
       case 'term':
         values.push(executeTermQuery(node.value, this.index));
@@ -100,7 +101,7 @@ export class QueryExecutor {
   private scheduleAndRight(
     right: ExecutableQueryNode,
     stack: EvaluationFrame[],
-    values: DocId[][],
+    values: SortedDocIds[],
   ): void {
     const leftResult = values[values.length - 1];
     if (leftResult === undefined) {
@@ -121,7 +122,7 @@ export class QueryExecutor {
     stack.push({ kind: 'visit', node: right });
   }
 
-  private applyOperator(operator: 'not' | 'and' | 'or' | 'subtract', values: DocId[][]): void {
+  private applyOperator(operator: 'not' | 'and' | 'or' | 'subtract', values: SortedDocIds[]): void {
     switch (operator) {
       case 'not': {
         const excluded = popValue(values);

@@ -1,4 +1,8 @@
-import { InvertedIndex, type IToken } from '../../../../src/data/inverted-index/public-api.js';
+import {
+  InvertedIndex,
+  assertIndexConsistent,
+  type IToken,
+} from '../../../../src/data/inverted-index/public-api.js';
 
 export type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -15,6 +19,7 @@ export const buildIndex = (docs: readonly DocSpec[]): InvertedIndex => {
   for (const [source, text] of docs) {
     index.addDocument(source, toTokens(text));
   }
+  assertIndexConsistent(index);
   return index;
 };
 

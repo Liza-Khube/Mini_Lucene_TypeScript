@@ -1,4 +1,4 @@
-import type { DocId, IDocumentInfo } from './types.js';
+import { toDocId, type DocId, type IDocumentInfo } from './types.js';
 
 export class DocumentTable {
   private readonly documents: IDocumentInfo[] = [];
@@ -10,7 +10,7 @@ export class DocumentTable {
   }
 
   add(source: string, length: number): DocId {
-    const docId: DocId = this.documents.length;
+    const docId = toDocId(this.documents.length);
     this.sources.add(source);
     this.documents.push({ docId, source, length });
     this.totalTokens += length;
@@ -35,6 +35,6 @@ export class DocumentTable {
   }
 
   getAllDocIds(): DocId[] {
-    return Array.from({ length: this.documents.length }, (_, i) => i);
+    return Array.from({ length: this.documents.length }, (_, i) => toDocId(i));
   }
 }

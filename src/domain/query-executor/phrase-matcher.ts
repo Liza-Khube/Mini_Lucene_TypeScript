@@ -1,6 +1,7 @@
 import type { DocId, IPosting } from '../../data/inverted-index/public-api.js';
 import { intersectDocIds } from './boolean-operators.js';
 import type { IPhraseTerm } from '../query-analyzer/public-api.js';
+import { asSortedDocIds, type SortedDocIds } from './sorted-doc-ids.js';
 import type { IQueryIndex } from './types.js';
 
 interface IPhraseClause {
@@ -59,14 +60,14 @@ function loadPhraseClauses(
   return clauses;
 }
 
-function intersectClauseDocIds(orderedClauses: readonly IPhraseClause[]): DocId[] {
-  let candidateDocIds = orderedClauses[0]!.postings.map((posting) => posting.docId);
+function intersectClauseDocIds(orderedClauses: readonly IPhraseClause[]): SortedDocIds {
+  let candidateDocIds = asSortedDocIds(orderedClauses[0]!.postings.map((posting) => posting.docId));
 
   for (let i = 1; i < orderedClauses.length; i += 1) {
-    const nextDocIds = orderedClauses[i]!.postings.map((posting) => posting.docId);
+    const nextDocIds = asSortedDocIds(orderedClauses[i]!.postings.map((posting) => posting.docId));
     candidateDocIds = intersectDocIds(candidateDocIds, nextDocIds);
     if (candidateDocIds.length === 0) {
-      return [];
+      return asSortedDocIds([]);
     }
   }
 
@@ -108,18 +109,18 @@ function matchesPhrasePositions(
   return true;
 }
 
-export function executePhraseQuery(terms: readonly IPhraseTerm[], index: IQueryIndex): DocId[] {
+export function executePhraseQuery(terms: readonly IPhraseTerm[], index: IQueryIndex): SortedDocIds {
   if (terms.length === 0) {
-    return [];
+    return asSortedDocIds([]);
   }
 
   if (terms.length === 1) {
-    return Array.from(index.getPostings(terms[0]!.value), (posting) => posting.docId);
+    return asSortedDocIds(Array.from(index.getPostings(terms[0]!.value), (posting) => posting.docId));
   }
 
   const clauses = loadPhraseClauses(terms, index);
   if (clauses === null) {
-    return [];
+    return asSortedDocIds([]);
   }
 
   const orderedClauses = [...clauses].sort((a, b) => a.postings.length - b.postings.length);
@@ -133,5 +134,5 @@ export function executePhraseQuery(terms: readonly IPhraseTerm[], index: IQueryI
     }
   }
 
-  return matchedDocIds;
+  return asSortedDocIds(matchedDocIds);
 }

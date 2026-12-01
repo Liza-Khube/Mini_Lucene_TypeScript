@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
-import { InvertedIndex } from '../../data/inverted-index/public-api.js';
+import { InvertedIndex, assertIndexConsistent } from '../../data/inverted-index/public-api.js';
+import { invariantChecksEnabled } from '../../shared/invariants.js';
 import {
   analyzeQuery,
   extractPositiveTerms,
@@ -184,6 +185,10 @@ export class SearchEngine implements ISearchEngine {
     for (const doc of documents) {
       const tokens = this.textAnalyzer.analyze(doc.rawText);
       index.addDocument(doc.source, tokens);
+    }
+
+    if (invariantChecksEnabled()) {
+      assertIndexConsistent(index);
     }
 
     return {

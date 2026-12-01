@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 
+import { toDocId } from '../../../../src/data/inverted-index/public-api.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
 import { MAX_NESTING_DEPTH } from '../../../../src/domain/query-parser/public-api.js';
 import { QueryExecutor } from '../../../../src/domain/query-executor/public-api.js';
@@ -59,8 +60,8 @@ describe('Domain QueryExecutor', () => {
       test('should return a new Set on every call so callers cannot corrupt later results', () => {
         const executor = new QueryExecutor(index);
         const first = executor.execute(term('cat'));
-        first.add(99);
-        first.delete(0);
+        first.add(toDocId(99));
+        first.delete(toDocId(0));
 
         expect(run(term('cat'), index)).toStrictEqual(CAT);
       });

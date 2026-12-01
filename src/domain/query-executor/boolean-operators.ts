@@ -1,6 +1,7 @@
-import type { DocId } from '../../data/inverted-index/public-api.js';
+import { toDocId, type DocId } from '../../data/inverted-index/public-api.js';
+import { asSortedDocIds, type SortedDocIds } from './sorted-doc-ids.js';
 
-export function intersectDocIds(left: readonly DocId[], right: readonly DocId[]): DocId[] {
+export function intersectDocIds(left: SortedDocIds, right: SortedDocIds): SortedDocIds {
   const result: DocId[] = [];
   let leftIndex = 0;
   let rightIndex = 0;
@@ -20,10 +21,10 @@ export function intersectDocIds(left: readonly DocId[], right: readonly DocId[])
     }
   }
 
-  return result;
+  return asSortedDocIds(result);
 }
 
-export function unionDocIds(left: readonly DocId[], right: readonly DocId[]): DocId[] {
+export function unionDocIds(left: SortedDocIds, right: SortedDocIds): SortedDocIds {
   const result: DocId[] = [];
   let leftIndex = 0;
   let rightIndex = 0;
@@ -55,10 +56,10 @@ export function unionDocIds(left: readonly DocId[], right: readonly DocId[]): Do
     rightIndex += 1;
   }
 
-  return result;
+  return asSortedDocIds(result);
 }
 
-export function subtractDocIds(included: readonly DocId[], excluded: readonly DocId[]): DocId[] {
+export function subtractDocIds(included: SortedDocIds, excluded: SortedDocIds): SortedDocIds {
   const result: DocId[] = [];
   let includedIndex = 0;
   let excludedIndex = 0;
@@ -83,10 +84,10 @@ export function subtractDocIds(included: readonly DocId[], excluded: readonly Do
     includedIndex += 1;
   }
 
-  return result;
+  return asSortedDocIds(result);
 }
 
-export function complementDocIds(excluded: readonly DocId[], documentCount: number): DocId[] {
+export function complementDocIds(excluded: SortedDocIds, documentCount: number): SortedDocIds {
   const result: DocId[] = [];
   let excludedIndex = 0;
 
@@ -94,9 +95,9 @@ export function complementDocIds(excluded: readonly DocId[], documentCount: numb
     if (excluded[excludedIndex] === docId) {
       excludedIndex += 1;
     } else {
-      result.push(docId);
+      result.push(toDocId(docId));
     }
   }
 
-  return result;
+  return asSortedDocIds(result);
 }

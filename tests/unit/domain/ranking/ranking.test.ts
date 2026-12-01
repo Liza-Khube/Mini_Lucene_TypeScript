@@ -1,12 +1,13 @@
 import { describe, expect, test, vi } from 'vitest';
 
-import type { DocId } from '../../../../src/data/inverted-index/public-api.js';
+import { toDocId, type DocId } from '../../../../src/data/inverted-index/public-api.js';
 import {
   Bm25Ranker,
   DEFAULT_B,
   DEFAULT_K1,
   type IScoredDocument,
 } from '../../../../src/domain/ranking/public-api.js';
+import { idSet } from '../../../helpers/doc-ids.js';
 import {
   BASIC_DOCS,
   CORE_DOCS,
@@ -55,7 +56,7 @@ describe('Domain Ranking', () => {
 
       test('should rank only candidate documents, even if other documents contain the term', () => {
         const candidateIndex = buildIndex(['cat pad', 'cat cat', 'cat pad', 'cat cat']);
-        const results = run(candidateIndex, new Set([1, 2]), ['cat']);
+        const results = run(candidateIndex, idSet(1, 2), ['cat']);
 
         expect([...ids(results)].sort((a, b) => a - b)).toStrictEqual([1, 2]);
       });
@@ -70,7 +71,7 @@ describe('Domain Ranking', () => {
 
       test('should not mutate the candidate set or the terms array', () => {
         const sampleIndex = buildIndex(SAMPLE_DOCS);
-        const candidates = new Set([2, 0, 1]);
+        const candidates = idSet(2, 0, 1);
         const terms: readonly string[] = Object.freeze(['cat', 'dog']);
 
         run(sampleIndex, candidates, terms);
@@ -84,12 +85,12 @@ describe('Domain Ranking', () => {
         const getDocumentSpy = vi.spyOn(spiedIndex, 'getDocument');
         const ranker = new Bm25Ranker(spiedIndex);
 
-        ranker.rank(new Set([0, 2]), ['cat', 'dog', 'bird']);
+        ranker.rank(idSet(0, 2), ['cat', 'dog', 'bird']);
 
         expect(getDocumentSpy).toHaveBeenCalledTimes(2);
-        expect(getDocumentSpy).toHaveBeenCalledWith(0);
-        expect(getDocumentSpy).toHaveBeenCalledWith(2);
-        expect(getDocumentSpy).not.toHaveBeenCalledWith(1);
+        expect(getDocumentSpy).toHaveBeenCalledWith(toDocId(0));
+        expect(getDocumentSpy).toHaveBeenCalledWith(toDocId(2));
+        expect(getDocumentSpy).not.toHaveBeenCalledWith(toDocId(1));
       });
 
       test('should be reusable across multiple rank calls with different queries and topK values', () => {
@@ -103,7 +104,7 @@ describe('Domain Ranking', () => {
 
     describe('score values', () => {
       test('should match the hand-computed BM25 value for a single term', () => {
-        const results = run(index, new Set([0]), ['cat']);
+        const results = run(index, idSet(0), ['cat']);
 
         expect(results).toHaveLength(1);
         expect(results[0]!.docId).toBe(0);
@@ -123,29 +124,29 @@ describe('Domain Ranking', () => {
       });
 
       test('should match the hand-computed value for custom k1=2 and b=0.5 when doc length differs from average', () => {
-        const results = run(index, new Set([1]), ['dog'], { k1: 2, b: 0.5 });
+        const results = run(index, idSet(1), ['dog'], { k1: 2, b: 0.5 });
 
         expect(results[0]!.score).toBeCloseTo(0.528754, 5);
       });
 
       test('should match the hand-computed value for b=1 with a document twice as long as average', () => {
         const lengthIndex = buildIndex([['cat', ...repeat('pad', 19)], []]);
-        const results = run(lengthIndex, new Set([0]), ['cat'], { b: 1 });
+        const results = run(lengthIndex, idSet(0), ['cat'], { b: 1 });
 
         expect(results[0]!.score).toBeCloseTo(0.448507, 5);
       });
 
       test('should compute document score as the sum of individual single-term scores', () => {
         const ranker = new Bm25Ranker(buildIndex(SUM_DOCS));
-        const catOnly = scoreOf(ranker.rank(new Set([0]), ['cat']), 0);
-        const dogOnly = scoreOf(ranker.rank(new Set([0]), ['dog']), 0);
-        const combined = scoreOf(ranker.rank(new Set([0]), ['cat', 'dog']), 0);
+        const catOnly = scoreOf(ranker.rank(idSet(0), ['cat']), 0);
+        const dogOnly = scoreOf(ranker.rank(idSet(0), ['dog']), 0);
+        const combined = scoreOf(ranker.rank(idSet(0), ['cat', 'dog']), 0);
 
         expect(combined).toBeCloseTo(catOnly + dogOnly, 10);
       });
 
       test('should use collection-wide idf independent of which other documents are candidates', () => {
-        const alone = run(index, new Set([0]), ['cat']);
+        const alone = run(index, idSet(0), ['cat']);
         const withOthers = run(index, allDocs(3), ['cat']);
 
         expect(scoreOf(withOthers, 0)).toBeCloseTo(scoreOf(alone, 0), 10);
@@ -180,7 +181,7 @@ describe('Domain Ranking', () => {
       test('should saturate term frequency below the upper bound idf * (k1 + 1)', () => {
         const idfForSingleDoc = Math.log(4 / 3);
         const upperBound = idfForSingleDoc * (DEFAULT_K1 + 1);
-        const [result] = run(buildIndex([repeat('cat', 10_000)]), new Set([0]), ['cat']);
+        const [result] = run(buildIndex([repeat('cat', 10_000)]), idSet(0), ['cat']);
 
         expect(result).toBeDefined();
         expect(result!.score).toBeLessThan(upperBound);
@@ -199,15 +200,15 @@ describe('Domain Ranking', () => {
               ...Array.from({ length: totalDocs - 3 }, () => ['pad', 'pad']),
             ]);
 
-          const [smallerScore] = run(buildWithSize(smallerN), new Set([0]), ['cat']);
-          const [largerScore] = run(buildWithSize(largerN), new Set([0]), ['cat']);
+          const [smallerScore] = run(buildWithSize(smallerN), idSet(0), ['cat']);
+          const [largerScore] = run(buildWithSize(largerN), idSet(0), ['cat']);
 
           expect(largerScore!.score).toBeGreaterThan(smallerScore!.score);
         },
       );
 
       test('should turn k1=0 into a binary match equal to idf regardless of tf or document length', () => {
-        const results = run(index, new Set([1]), ['dog'], { k1: 0 });
+        const results = run(index, idSet(1), ['dog'], { k1: 0 });
         expect(results[0]!.score).toBeCloseTo(0.470004, 5);
 
         const multiDocs = buildIndex([
@@ -275,7 +276,7 @@ describe('Domain Ranking', () => {
 
       test('should outweigh a common term with a rare term at equal tf and document length', () => {
         const rarityIndex = buildIndex(['common pad', 'rare pad', 'common pad', 'common pad']);
-        const results = run(rarityIndex, new Set([0, 1]), ['common', 'rare']);
+        const results = run(rarityIndex, idSet(0, 1), ['common', 'rare']);
 
         expect(ids(results)).toStrictEqual([1, 0]);
         expect(scoreOf(results, 1)).toBeGreaterThan(scoreOf(results, 0));
@@ -283,7 +284,7 @@ describe('Domain Ranking', () => {
 
       test('should rank a document matching both query terms above documents matching only one', () => {
         const multiIndex = buildIndex(['cat pad', 'dog pad', 'cat dog', 'bird pad']);
-        const results = run(multiIndex, new Set([0, 1, 2]), ['cat', 'dog']);
+        const results = run(multiIndex, idSet(0, 1, 2), ['cat', 'dog']);
 
         expect(results[0]!.docId).toBe(2);
         expect(results[0]!.score).toBeGreaterThan(results[1]!.score);
@@ -304,15 +305,15 @@ describe('Domain Ranking', () => {
 
       test('should order equal scores by ascending DocId regardless of candidate iteration order', () => {
         const tiedIndex = buildIndex(['cat dog', 'cat dog', 'cat dog', 'cat dog']);
-        const results = run(tiedIndex, new Set([3, 1, 2, 0]), ['cat']);
+        const results = run(tiedIndex, idSet(3, 1, 2, 0), ['cat']);
 
         expect(ids(results)).toStrictEqual([0, 1, 2, 3]);
       });
 
       test('should produce the same result regardless of candidate insertion order', () => {
         const sampleIndex = buildIndex(SAMPLE_DOCS);
-        const ascending = run(sampleIndex, new Set([0, 1, 2]), ['cat', 'dog']);
-        const descending = run(sampleIndex, new Set([2, 1, 0]), ['cat', 'dog']);
+        const ascending = run(sampleIndex, idSet(0, 1, 2), ['cat', 'dog']);
+        const descending = run(sampleIndex, idSet(2, 1, 0), ['cat', 'dog']);
 
         expect(descending).toStrictEqual(ascending);
       });
@@ -371,13 +372,13 @@ describe('Domain Ranking', () => {
       });
 
       test('should return only the candidates when topK is larger than a small candidate set', () => {
-        const top = run(topKIndex, new Set([1, 3]), ['cat'], undefined, 10);
+        const top = run(topKIndex, idSet(1, 3), ['cat'], undefined, 10);
 
         expect(ids(top)).toStrictEqual([3, 1]);
       });
 
       test('should select the best document even when it is the last candidate in iteration order', () => {
-        const top = run(topKIndex, new Set([0, 1, 2, 3, 4]), ['cat'], undefined, 1);
+        const top = run(topKIndex, idSet(0, 1, 2, 3, 4), ['cat'], undefined, 1);
 
         expect(ids(top)).toStrictEqual([4]);
       });
@@ -399,7 +400,9 @@ describe('Domain Ranking', () => {
           const largeIndex = buildIndex(LARGE_TOP_K_DOCS);
           const ranker = new Bm25Ranker(largeIndex);
           const all = allDocs(LARGE_TOP_K_DOCS.length);
-          const reversed = new Set(Array.from({ length: LARGE_TOP_K_DOCS.length }, (_, i) => 19 - i));
+          const reversed = new Set(
+            Array.from({ length: LARGE_TOP_K_DOCS.length }, (_, i) => toDocId(19 - i)),
+          );
           const expected = ranker.rank(all, ['cat']).slice(0, k);
 
           expect(ranker.rank(all, ['cat'], k)).toStrictEqual(expected);
@@ -479,7 +482,7 @@ describe('Domain Ranking', () => {
         { name: 'a term that differs only by case (terms are used as given)', terms: ['Cat'] },
       ])('should give every candidate score 0 in DocId order for $name', ({ terms }) => {
         const basicIndex = buildIndex(BASIC_DOCS);
-        const results = run(basicIndex, new Set([2, 0, 1]), terms);
+        const results = run(basicIndex, idSet(2, 0, 1), terms);
 
         expect(ids(results)).toStrictEqual([0, 1, 2]);
         expect(results.map((r) => r.score)).toStrictEqual([0, 0, 0]);
@@ -519,7 +522,7 @@ describe('Domain Ranking', () => {
 
       test('should give a single-word document a finite positive score', () => {
         const singleWordIndex = buildIndex([['cat'], ['dog']]);
-        const [result] = run(singleWordIndex, new Set([0]), ['cat']);
+        const [result] = run(singleWordIndex, idSet(0), ['cat']);
 
         expect(result).toBeDefined();
         expect(Number.isFinite(result!.score)).toBe(true);
@@ -528,7 +531,7 @@ describe('Domain Ranking', () => {
 
       test('should give a finite positive score for a matching term in a one-document collection', () => {
         const oneDocIndex = buildIndex(['cat dog cat']);
-        const [result] = run(oneDocIndex, new Set([0]), ['cat']);
+        const [result] = run(oneDocIndex, idSet(0), ['cat']);
 
         expect(result).toBeDefined();
         expect(Number.isFinite(result!.score)).toBe(true);

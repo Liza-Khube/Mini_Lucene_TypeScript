@@ -1,7 +1,8 @@
-import type {
-  DocId,
-  ICursor,
-  IPosting,
+import {
+  toDocId,
+  type DocId,
+  type ICursor,
+  type IPosting,
 } from '../../../../src/data/inverted-index/public-api.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
 import {
@@ -12,7 +13,7 @@ import {
 export interface QueryCase {
   query: string;
   ast: ExecutableQueryNode;
-  expected: DocId[];
+  expected: number[];
 }
 
 export const STOP_WORD_SLOT = '_';
@@ -76,7 +77,8 @@ function createCursor<T>(items: readonly T[]): ICursor<T> {
 export const buildIndex = (docs: readonly string[]): IQueryIndex => {
   const postings = new Map<string, IPosting[]>();
 
-  docs.forEach((text, docId) => {
+  docs.forEach((text, index) => {
+    const docId = toDocId(index);
     const slots = text.trim() === '' ? [] : text.trim().split(/\s+/);
     const positionsByTerm = new Map<string, number[]>();
 

@@ -45,6 +45,10 @@ export class InvertedIndex {
     return this.termDictionary.has(term);
   }
 
+  terms(): IterableIterator<string> {
+    return this.termDictionary.keys();
+  }
+
   getPostings(term: string): ICursor<IPosting> {
     return this.termDictionary.get(term)?.values() ?? createEmptyCursor<IPosting>();
   }

@@ -1,4 +1,4 @@
-import type { DocId } from '../../../../src/data/inverted-index/public-api.js';
+import { toDocId, type DocId } from '../../../../src/data/inverted-index/public-api.js';
 import {
   Bm25Ranker,
   type IBm25Options,
@@ -162,12 +162,13 @@ export function buildIndex(docs: readonly (string | readonly string[])[]): IScor
 }
 
 export const allDocs = (count: number): Set<DocId> =>
-  new Set(Array.from({ length: count }, (_, i) => i));
+  new Set(Array.from({ length: count }, (_, i) => toDocId(i)));
 
 export const ids = (results: readonly IScoredDocument[]): DocId[] => results.map((r) => r.docId);
 
-export function scoreOf(results: readonly IScoredDocument[], docId: DocId): number {
-  const hit = results.find((r) => r.docId === docId);
+export function scoreOf(results: readonly IScoredDocument[], docId: number): number {
+  const target = toDocId(docId);
+  const hit = results.find((r) => r.docId === target);
   if (hit === undefined) {
     throw new Error(`document ${docId} is missing from the results`);
   }
