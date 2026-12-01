@@ -155,25 +155,60 @@ describe('Application SearchEngine Errors', () => {
   describe(RangeError.name, () => {
     test.each(INVALID_TOP_K_CASES)(
       'should throw RangeError from constructor when defaultTopK is $name',
-      ({ topK }) => {
-        expect(() => new SearchEngine({ defaultTopK: topK })).toThrow(RangeError);
+      ({ topK, expectedMessage }) => {
+        let caught: unknown;
+        try {
+          new SearchEngine({ defaultTopK: topK });
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: expectedMessage });
       },
     );
 
     test.each([
-      { name: 'invalid k1', options: { k1: -1 } },
-      { name: 'invalid b', options: { b: 2 } },
-    ])('should eagerly throw RangeError from constructor when bm25 has $name', ({ options }) => {
-      expect(() => new SearchEngine({ bm25: options })).toThrow(RangeError);
-    });
+      {
+        name: 'invalid k1',
+        options: { k1: -1 },
+        expectedMessage: 'k1 must be a non-negative finite number, got -1',
+      },
+      {
+        name: 'invalid b',
+        options: { b: 2 },
+        expectedMessage: 'b must be a finite number between 0 and 1, got 2',
+      },
+    ])(
+      'should eagerly throw RangeError from constructor when bm25 has $name',
+      ({ options, expectedMessage }) => {
+        let caught: unknown;
+        try {
+          new SearchEngine({ bm25: options });
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: expectedMessage });
+      },
+    );
 
     test('should throw RangeError from search for invalid topK even on empty or stop-word queries', () => {
       const engine = new SearchEngine();
       engine.indexDocuments(README_CORPUS);
 
-      expect(() => engine.search('people', { topK: -1 })).toThrow(RangeError);
-      expect(() => engine.search('', { topK: -1 })).toThrow(RangeError);
-      expect(() => engine.search('the', { topK: -1 })).toThrow(RangeError);
+      for (const query of ['people', '', 'the']) {
+        let caught: unknown;
+        try {
+          engine.search(query, { topK: -1 });
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: 'topK must be a non-negative integer, got -1' });
+      }
     });
   });
 

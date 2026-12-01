@@ -159,11 +159,14 @@ describe('Data InvertedIndex', () => {
       expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(DuplicateSourceError);
     });
 
-    test('should leave the index unchanged after a rejected duplicate', () => {
+    test('should leave the index unchanged after rejecting a duplicate', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat'));
 
-      expect(() => index.addDocument('a.txt', toTokens('dog fish'))).toThrow();
+      expect(() => index.addDocument('a.txt', toTokens('dog fish'))).toThrow(DuplicateSourceError);
+      expect(() => index.addDocument('a.txt', toTokens('dog fish'))).toThrow(
+        'Document source "a.txt" is already indexed',
+      );
 
       expect(index.documentCount).toBe(1);
       expect(index.termCount).toBe(1);
@@ -176,7 +179,10 @@ describe('Data InvertedIndex', () => {
     test('should not consume a DocId when a duplicate is rejected', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat'));
-      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow();
+      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(DuplicateSourceError);
+      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(
+        'Document source "a.txt" is already indexed',
+      );
 
       expect(index.addDocument('b.txt', toTokens('dog'))).toBe(1);
       expect(index.getAllDocIds()).toEqual([0, 1]);

@@ -52,6 +52,7 @@ export interface ISearchOptions {
 export interface ISearchEngineOptions {
   readonly defaultTopK?: number;
   readonly bm25?: IBm25Options;
+  readonly clock?: () => number;
 }
 
 export interface ISearchEngine {

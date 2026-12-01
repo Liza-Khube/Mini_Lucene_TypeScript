@@ -54,14 +54,15 @@ function snapshotBm25Options(options?: IBm25Options): IBm25Options {
   return snapshot;
 }
 
-function elapsedMs(startTime: number): number {
-  return Math.max(0, performance.now() - startTime);
+function elapsedMs(startTime: number, clock: () => number): number {
+  return Math.max(0, clock() - startTime);
 }
 
 export class SearchEngine implements ISearchEngine {
   private readonly textAnalyzer = new TextAnalyzer();
   private readonly defaultTopK: number;
   private readonly bm25Options: IBm25Options;
+  private readonly clock: () => number;
   private state: IEngineState | null = null;
 
   constructor(options: ISearchEngineOptions = {}) {
@@ -70,6 +71,7 @@ export class SearchEngine implements ISearchEngine {
 
     this.defaultTopK = defaultTopK;
     this.bm25Options = snapshotBm25Options(options.bm25);
+    this.clock = options.clock ?? (() => performance.now());
   }
 
   get isIndexed(): boolean {
@@ -77,7 +79,7 @@ export class SearchEngine implements ISearchEngine {
   }
 
   async index(directoryPath: string): Promise<IIndexResult> {
-    const startTime = performance.now();
+    const startTime = this.clock();
     const { documents, skippedFiles } = await loadDocumentsFromDirectory(directoryPath);
     const nextState = this.buildState(documents);
     this.state = nextState;
@@ -85,13 +87,13 @@ export class SearchEngine implements ISearchEngine {
     return {
       documentCount: nextState.index.documentCount,
       termCount: nextState.index.termCount,
-      durationMs: elapsedMs(startTime),
+      durationMs: elapsedMs(startTime, this.clock),
       skippedFiles,
     };
   }
 
   indexDocuments(documents: readonly IDocumentInput[]): IIndexResult {
-    const startTime = performance.now();
+    const startTime = this.clock();
     const sortedDocuments = [...documents].sort((a, b) => compareCodePoints(a.source, b.source));
     const nextState = this.buildState(sortedDocuments);
     this.state = nextState;
@@ -99,7 +101,7 @@ export class SearchEngine implements ISearchEngine {
     return {
       documentCount: nextState.index.documentCount,
       termCount: nextState.index.termCount,
-      durationMs: elapsedMs(startTime),
+      durationMs: elapsedMs(startTime, this.clock),
       skippedFiles: [],
     };
   }
@@ -109,7 +111,7 @@ export class SearchEngine implements ISearchEngine {
     const topK = options.topK ?? this.defaultTopK;
     validateTopK(topK);
 
-    const startTime = performance.now();
+    const startTime = this.clock();
     const rawAst = parseQuery(query);
     if (rawAst === null) {
       return {
@@ -118,7 +120,7 @@ export class SearchEngine implements ISearchEngine {
         message: EMPTY_QUERY_MESSAGE,
         totalHits: 0,
         hits: [],
-        durationMs: elapsedMs(startTime),
+        durationMs: elapsedMs(startTime, this.clock),
       };
     }
 
@@ -130,7 +132,7 @@ export class SearchEngine implements ISearchEngine {
         message: STOP_WORDS_ONLY_MESSAGE,
         totalHits: 0,
         hits: [],
-        durationMs: elapsedMs(startTime),
+        durationMs: elapsedMs(startTime, this.clock),
       };
     }
 
@@ -144,7 +146,7 @@ export class SearchEngine implements ISearchEngine {
       status: 'ok',
       totalHits: candidates.size,
       hits,
-      durationMs: elapsedMs(startTime),
+      durationMs: elapsedMs(startTime, this.clock),
     };
   }
 

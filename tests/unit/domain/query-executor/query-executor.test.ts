@@ -316,6 +316,18 @@ describe('Domain QueryExecutor', () => {
         expect(getPostings).toHaveBeenCalledWith('cat');
       });
 
+      test('should match a three-term phrase when its rarest term is the last one', () => {
+        const rarestLastIndex = buildIndex(['red green blue', 'red green', 'red']);
+
+        expect(run(phrase('red', 'green', 'blue'), rarestLastIndex)).toStrictEqual([0]);
+      });
+
+      test('should match a three-term phrase when its rarest term is the first one', () => {
+        const rarestFirstIndex = buildIndex(['blue green red', 'green red', 'red']);
+
+        expect(run(phrase('blue', 'green', 'red'), rarestFirstIndex)).toStrictEqual([0]);
+      });
+
       test('should match accurately when the rarest term is in the middle of the phrase', () => {
         const rarestMidIndex = buildIndex([
           'alpha beta gamma',

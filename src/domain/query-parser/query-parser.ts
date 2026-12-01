@@ -12,8 +12,9 @@ class RecursiveDescentParser {
 
   parse(): QueryNode {
     const expr = this.parseOrExpr();
-    if (this.pos < this.tokens.length) {
-      throw new ParseError(`Unexpected token "${this.describeToken(this.peek())}"`);
+    const extraToken = this.peek();
+    if (extraToken !== undefined) {
+      throw new ParseError(`Unexpected token "${this.describeToken(extraToken)}"`);
     }
     return expr;
   }
@@ -123,13 +124,8 @@ class RecursiveDescentParser {
     this.pos += 1;
   }
 
-  private describeToken(token: QueryToken | undefined): string {
-    if (token === undefined) return 'end of input';
-    if (token.type === 'TERM') return token.value;
-    if (token.type === 'PHRASE') return `"${token.terms.join(' ')}"`;
-    if (token.type === 'LPAREN') return '(';
-    if (token.type === 'RPAREN') return ')';
-    return token.type;
+  private describeToken(token: QueryToken): string {
+    return token.type === 'RPAREN' ? ')' : token.type;
   }
 }
 

@@ -30,6 +30,30 @@ describe('Application SearchEngine', () => {
 
       expect(engine.search('people').hits).toStrictEqual(snapshotEngine.search('people').hits);
     });
+
+    test('should measure positive durationMs using the injected clock', () => {
+      const times = [100, 107.5, 200, 203.25];
+      let call = 0;
+      const engine = new SearchEngine({ clock: () => times[call++]! });
+
+      const indexResult = engine.indexDocuments(README_CORPUS);
+      const searchResult = engine.search('people');
+
+      expect(indexResult.durationMs).toBe(7.5);
+      expect(searchResult.durationMs).toBe(3.25);
+    });
+
+    test('should clamp negative clock deltas to 0 for durationMs', () => {
+      const times = [100, 90, 200, 180];
+      let call = 0;
+      const engine = new SearchEngine({ clock: () => times[call++]! });
+
+      const indexResult = engine.indexDocuments(README_CORPUS);
+      const searchResult = engine.search('people');
+
+      expect(indexResult.durationMs).toBe(0);
+      expect(searchResult.durationMs).toBe(0);
+    });
   });
 
   describe('lifecycle and stats', () => {
@@ -362,6 +386,26 @@ describe('Application SearchEngine', () => {
       const repeatedStem = engine.search('cats AND cat');
       expect(repeatedStem.hits[0]!.matches).toStrictEqual([
         { term: 'cats', indexedTerm: 'cat', positions: [1] },
+      ]);
+    });
+
+    test('should ignore a negated surface form when choosing display term for the same stem', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'a.txt', rawText: 'cats sleep' }]);
+
+      const result = engine.search('NOT cats OR cat');
+      expect(result.hits[0]!.matches).toStrictEqual([
+        { term: 'cat', indexedTerm: 'cat', positions: [1] },
+      ]);
+    });
+
+    test('should ignore a stop word sharing a stem with a content word when choosing display term', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'a.txt', rawText: 'ar' }]);
+
+      const result = engine.search('are ar');
+      expect(result.hits[0]!.matches).toStrictEqual([
+        { term: 'ar', indexedTerm: 'ar', positions: [1] },
       ]);
     });
 

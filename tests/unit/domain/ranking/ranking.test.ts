@@ -222,6 +222,20 @@ describe('Domain Ranking', () => {
         expect(binaryResults[2]!.score).toBeCloseTo(binaryResults[0]!.score, 10);
       });
 
+      test('should keep scores finite with k1=0 when an OR candidate lacks one of the query terms', () => {
+        // N=2: idf(cat, df=2) = ln(1 + 0.5/2.5) = ln(1.2); idf(dog, df=1) = ln(1 + 1.5/1.5) = ln(2)
+        // With k1=0 each present term contributes its idf, and absent terms contribute 0 (no 0/0 NaN).
+        const partialIndex = buildIndex(['cat', 'cat dog']);
+        const ranker = new Bm25Ranker(partialIndex, { k1: 0 });
+        const results = ranker.rank(allDocs(2), ['cat', 'dog']);
+
+        expect(ids(results)).toStrictEqual([1, 0]);
+        expect(Number.isFinite(results[0]!.score)).toBe(true);
+        expect(Number.isFinite(results[1]!.score)).toBe(true);
+        expect(results[0]!.score).toBeCloseTo(Math.log(1.2) + Math.log(2), 10);
+        expect(results[1]!.score).toBeCloseTo(Math.log(1.2), 10);
+      });
+
       test('should tie equal-tf documents of different lengths when b=0 and fall back to DocId order', () => {
         const lenIndex = buildIndex([['cat', ...repeat('pad', 9)], ['cat']]);
 
@@ -414,18 +428,35 @@ describe('Domain Ranking', () => {
     describe('validation', () => {
       test.each(INVALID_BM25_OPTIONS_CASES)(
         'should throw RangeError from constructor for $name',
-        ({ options }) => {
-          expect(() => new Bm25Ranker(index, options)).toThrow(RangeError);
+        ({ options, expectedMessage }) => {
+          let caught: unknown;
+          try {
+            new Bm25Ranker(index, options);
+          } catch (error: unknown) {
+            caught = error;
+          }
+
+          expect(caught).toBeInstanceOf(RangeError);
+          expect(caught).toMatchObject({ message: expectedMessage });
         },
       );
 
       test.each(INVALID_TOP_K_CASES)(
         'should throw RangeError when topK is $name even when candidates is empty',
-        ({ topK }) => {
+        ({ topK, expectedMessage }) => {
           const ranker = new Bm25Ranker(index);
 
-          expect(() => ranker.rank(allDocs(3), ['cat'], topK)).toThrow(RangeError);
-          expect(() => ranker.rank(new Set<DocId>(), ['cat'], topK)).toThrow(RangeError);
+          for (const candidates of [allDocs(3), new Set<DocId>()]) {
+            let caught: unknown;
+            try {
+              ranker.rank(candidates, ['cat'], topK);
+            } catch (error: unknown) {
+              caught = error;
+            }
+
+            expect(caught).toBeInstanceOf(RangeError);
+            expect(caught).toMatchObject({ message: expectedMessage });
+          }
         },
       );
     });

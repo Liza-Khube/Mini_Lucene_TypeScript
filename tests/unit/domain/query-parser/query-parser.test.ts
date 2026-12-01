@@ -6,6 +6,18 @@ import {
 } from '../../../../src/domain/query-parser/public-api.js';
 import { and, nest, not, or, phrase, term } from './fixtures.js';
 
+function expectParseError(query: string, expectedMessage: string): void {
+  let caught: unknown;
+  try {
+    parseQuery(query);
+  } catch (error: unknown) {
+    caught = error;
+  }
+
+  expect(caught).toBeInstanceOf(ParseError);
+  expect(caught).toMatchObject({ message: expectedMessage });
+}
+
 describe('Domain QueryParser', () => {
   describe(parseQuery.name, () => {
     describe('empty queries', () => {
@@ -292,12 +304,18 @@ describe('Domain QueryParser', () => {
       test.each([MAX_NESTING_DEPTH + 1, 1_000, 100_000])(
         'should throw ParseError (not a stack overflow) for parentheses nested %i levels deep',
         (depth) => {
-          expect(() => parseQuery(nest(depth, 'cat'))).toThrow(ParseError);
+          expectParseError(
+            nest(depth, 'cat'),
+            `Parentheses nesting depth exceeds maximum of ${MAX_NESTING_DEPTH}`,
+          );
         },
       );
 
       test('should throw ParseError (not a stack overflow) for 100000 unclosed opening parentheses', () => {
-        expect(() => parseQuery('('.repeat(100_000))).toThrow(ParseError);
+        expectParseError(
+          '('.repeat(100_000),
+          `Parentheses nesting depth exceeds maximum of ${MAX_NESTING_DEPTH}`,
+        );
       });
 
       test('should not count sequential (non-nested) groups towards the depth limit', () => {
@@ -361,54 +379,54 @@ describe('Domain QueryParser', () => {
 
     describe('syntax errors', () => {
       test.each([
-        'AND',
-        'OR',
-        'NOT',
-        'cat AND',
-        'cat OR',
-        'cat NOT',
-        'AND cat',
-        'OR cat',
-        'cat AND NOT',
-        '(cat AND)',
-        '(AND cat)',
-        '(NOT)',
-      ])('should throw ParseError for the operator without an operand in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        { query: 'AND', message: 'Unexpected token "AND": expected operand' },
+        { query: 'OR', message: 'Unexpected token "OR": expected operand' },
+        { query: 'NOT', message: 'Unexpected end of query' },
+        { query: 'cat AND', message: 'Unexpected end of query' },
+        { query: 'cat OR', message: 'Unexpected end of query' },
+        { query: 'cat NOT', message: 'Unexpected end of query' },
+        { query: 'AND cat', message: 'Unexpected token "AND": expected operand' },
+        { query: 'OR cat', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat AND NOT', message: 'Unexpected end of query' },
+        { query: '(cat AND)', message: 'Unexpected token ")": expected operand' },
+        { query: '(AND cat)', message: 'Unexpected token "AND": expected operand' },
+        { query: '(NOT)', message: 'Unexpected token ")": expected operand' },
+      ])('should throw ParseError for the operator without an operand in $query', ({ query, message }) => {
+        expectParseError(query, message);
       });
 
       test.each([
-        'AND OR NOT',
-        'cat AND OR dog',
-        'cat AND AND dog',
-        'cat OR OR dog',
-        'cat OR AND dog',
-        'NOT AND cat',
-        'NOT OR cat',
-        'cat AND NOT AND dog',
-      ])('should throw ParseError for the consecutive operators in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        { query: 'AND OR NOT', message: 'Unexpected token "AND": expected operand' },
+        { query: 'cat AND OR dog', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat AND AND dog', message: 'Unexpected token "AND": expected operand' },
+        { query: 'cat OR OR dog', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat OR AND dog', message: 'Unexpected token "AND": expected operand' },
+        { query: 'NOT AND cat', message: 'Unexpected token "AND": expected operand' },
+        { query: 'NOT OR cat', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat AND NOT AND dog', message: 'Unexpected token "AND": expected operand' },
+      ])('should throw ParseError for the consecutive operators in $query', ({ query, message }) => {
+        expectParseError(query, message);
       });
 
       test.each([
-        '(cat',
-        'cat)',
-        '((cat)',
-        '(cat))',
-        '(',
-        ')',
-        ')cat(',
-        '(cat))(dog',
-        'cat AND (dog OR bird',
-        'cat AND dog) OR bird',
-      ])('should throw ParseError for the unbalanced parentheses in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        { query: '(cat', message: 'Unclosed "(" in query: expected ")"' },
+        { query: 'cat)', message: 'Unexpected token ")"' },
+        { query: '((cat)', message: 'Unclosed "(" in query: expected ")"' },
+        { query: '(cat))', message: 'Unexpected token ")"' },
+        { query: '(', message: 'Unexpected end of query' },
+        { query: ')', message: 'Unexpected token ")": expected operand' },
+        { query: ')cat(', message: 'Unexpected token ")": expected operand' },
+        { query: '(cat))(dog', message: 'Unexpected token ")"' },
+        { query: 'cat AND (dog OR bird', message: 'Unclosed "(" in query: expected ")"' },
+        { query: 'cat AND dog) OR bird', message: 'Unexpected token ")"' },
+      ])('should throw ParseError for the unbalanced parentheses in $query', ({ query, message }) => {
+        expectParseError(query, message);
       });
 
       test.each(['()', '( )', '(())', 'cat AND ()', '() AND cat', 'NOT ()', 'cat ()'])(
         'should throw ParseError for the empty group in %j',
         (query) => {
-          expect(() => parseQuery(query)).toThrow(ParseError);
+          expectParseError(query, 'Empty parenthesized group "()" is not allowed');
         },
       );
 
@@ -422,13 +440,13 @@ describe('Domain QueryParser', () => {
         '"a" "b" "c',
         'cat AND "dog',
       ])('should throw ParseError for the unbalanced quotes in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        expectParseError(query, 'Unclosed quote in phrase query');
       });
 
       test.each(['""', '"   "', '"!!!"', '"" cat', 'cat AND ""', '"кіт"'])(
         'should throw ParseError for the phrase without any tokens in %j',
         (query) => {
-          expect(() => parseQuery(query)).toThrow(ParseError);
+          expectParseError(query, 'Phrase query must contain at least one term');
         },
       );
     });
@@ -437,7 +455,7 @@ describe('Domain QueryParser', () => {
       test.each(['catt~', 'cat AND dog~', '~'])(
         'should throw ParseError for %j because ~ is not supported in MVP',
         (query) => {
-          expect(() => parseQuery(query)).toThrow(ParseError);
+          expectParseError(query, 'Fuzzy search operator "~" is not supported in MVP');
         },
       );
     });

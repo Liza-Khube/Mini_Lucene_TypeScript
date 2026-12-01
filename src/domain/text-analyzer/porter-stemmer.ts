@@ -37,29 +37,27 @@ const STEP3_RULES: readonly SuffixRule[] = byLongestSuffix([
   ['ness', ''],
 ]);
 
-const STEP4_RULES: readonly SuffixRule[] = byLongestSuffix(
-  [
-    'al',
-    'ance',
-    'ence',
-    'er',
-    'ic',
-    'able',
-    'ible',
-    'ant',
-    'ement',
-    'ment',
-    'ent',
-    'ion',
-    'ou',
-    'ism',
-    'ate',
-    'iti',
-    'ous',
-    'ive',
-    'ize',
-  ].map((suffix): SuffixRule => [suffix, '']),
-);
+const STEP4_RULES: readonly string[] = [
+  'al',
+  'ance',
+  'ence',
+  'er',
+  'ic',
+  'able',
+  'ible',
+  'ant',
+  'ement',
+  'ment',
+  'ent',
+  'ion',
+  'ou',
+  'ism',
+  'ate',
+  'iti',
+  'ous',
+  'ive',
+  'ize',
+].sort((a, b) => b.length - a.length);
 
 export function stem(word: string): string {
   if (word.length < MIN_STEMMABLE_LENGTH) {
@@ -137,7 +135,7 @@ function step1c(word: string): string {
 
 /** (m > 1) removes a suffix; -ion only after s or t. */
 function step4(word: string): string {
-  for (const [suffix] of STEP4_RULES) {
+  for (const suffix of STEP4_RULES) {
     if (!word.endsWith(suffix)) {
       continue;
     }

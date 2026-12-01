@@ -9,29 +9,71 @@ import {
 interface InvalidBm25OptionsCase {
   readonly name: string;
   readonly options: IBm25Options;
+  readonly expectedMessage: string;
 }
 
 interface InvalidTopKCase {
   readonly name: string;
   readonly topK: number;
+  readonly expectedMessage: string;
 }
 
 export const INVALID_BM25_OPTIONS_CASES: readonly InvalidBm25OptionsCase[] = [
-  { name: 'negative k1', options: { k1: -1 } },
-  { name: 'NaN k1', options: { k1: Number.NaN } },
-  { name: 'Infinity k1', options: { k1: Number.POSITIVE_INFINITY } },
-  { name: 'b below 0', options: { b: -0.5 } },
-  { name: 'b above 1', options: { b: 2 } },
-  { name: 'NaN b', options: { b: Number.NaN } },
-  { name: 'Infinity b', options: { b: Number.POSITIVE_INFINITY } },
+  {
+    name: 'negative k1',
+    options: { k1: -1 },
+    expectedMessage: 'k1 must be a non-negative finite number, got -1',
+  },
+  {
+    name: 'NaN k1',
+    options: { k1: Number.NaN },
+    expectedMessage: 'k1 must be a non-negative finite number, got NaN',
+  },
+  {
+    name: 'Infinity k1',
+    options: { k1: Number.POSITIVE_INFINITY },
+    expectedMessage: 'k1 must be a non-negative finite number, got Infinity',
+  },
+  {
+    name: 'b below 0',
+    options: { b: -0.5 },
+    expectedMessage: 'b must be a finite number between 0 and 1, got -0.5',
+  },
+  {
+    name: 'b above 1',
+    options: { b: 2 },
+    expectedMessage: 'b must be a finite number between 0 and 1, got 2',
+  },
+  {
+    name: 'NaN b',
+    options: { b: Number.NaN },
+    expectedMessage: 'b must be a finite number between 0 and 1, got NaN',
+  },
+  {
+    name: 'Infinity b',
+    options: { b: Number.POSITIVE_INFINITY },
+    expectedMessage: 'b must be a finite number between 0 and 1, got Infinity',
+  },
 ];
 
 export const INVALID_TOP_K_CASES: readonly InvalidTopKCase[] = [
-  { name: 'negative', topK: -1 },
-  { name: 'fractional', topK: 1.5 },
-  { name: 'NaN', topK: Number.NaN },
-  { name: 'positive Infinity', topK: Number.POSITIVE_INFINITY },
-  { name: 'negative Infinity', topK: Number.NEGATIVE_INFINITY },
+  { name: 'negative', topK: -1, expectedMessage: 'topK must be a non-negative integer, got -1' },
+  {
+    name: 'fractional',
+    topK: 1.5,
+    expectedMessage: 'topK must be a non-negative integer, got 1.5',
+  },
+  { name: 'NaN', topK: Number.NaN, expectedMessage: 'topK must be a non-negative integer, got NaN' },
+  {
+    name: 'positive Infinity',
+    topK: Number.POSITIVE_INFINITY,
+    expectedMessage: 'topK must be a non-negative integer, got Infinity',
+  },
+  {
+    name: 'negative Infinity',
+    topK: Number.NEGATIVE_INFINITY,
+    expectedMessage: 'topK must be a non-negative integer, got -Infinity',
+  },
 ];
 
 export const CORE_DOCS: readonly string[] = ['cat cat dog', 'dog bird', 'bird bird bird bird'];
