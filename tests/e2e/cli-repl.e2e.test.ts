@@ -169,7 +169,8 @@ describe('E2E CLI REPL with real SearchEngine', () => {
         'search (cat',
         'search "unclosed',
         'search ()',
-        'search catt~',
+        'search ~',
+        'search "brown pillow"~',
         `index ${missingDir}`,
         'stats',
         'search people',
@@ -196,9 +197,66 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       expect(output).toContain('> Error: Unclosed "(" in query: expected ")"\n');
       expect(output).toContain('> Error: Unclosed quote in phrase query\n');
       expect(output).toContain('> Error: Empty parenthesized group "()" is not allowed\n');
-      expect(output).toContain('> Error: Fuzzy search operator "~" is not supported in MVP\n');
+      expect(output).toContain(
+        '> Error: Fuzzy search operator "~" must immediately follow a single term\n',
+      );
+      expect(output).toContain(
+        '> Error: Fuzzy search operator "~" cannot be applied to phrases\n',
+      );
       expect(output).toContain('> Documents: 2\nUnique terms: 5\n');
       expect(output).toContain(`1. ${regularFile} score=0.64\n"people" - position 1\n`);
+      expect(output.endsWith('> \nExiting...\n')).toBe(true);
+    } finally {
+      await corpus.cleanup();
+    }
+  });
+
+  test('fuzzy search workflow: fallback notice, exact match without fallback, empty fuzzy result, and complex query', async () => {
+    const corpus = await createDiskCorpus({
+      'doc1.txt': 'cat and mat',
+      'doc2.txt': 'human kindness',
+      'doc3.txt': 'people love brown pillow',
+      'doc4.txt': 'people gather',
+    });
+
+    try {
+      let tick = 0;
+      const engine = new SearchEngine({ clock: () => (tick += 1) });
+
+      const output = await runReplSession(engine, [
+        `index ${corpus.dirPath}`,
+        'search catt~',
+        'search cat~',
+        'search zzzzzz~',
+        'search (people OR humann~) AND NOT "brown pillow"',
+        'exit',
+      ]);
+
+      const doc1 = join(corpus.dirPath, 'doc1.txt');
+      const doc2 = join(corpus.dirPath, 'doc2.txt');
+      const doc4 = join(corpus.dirPath, 'doc4.txt');
+
+      expect(output).toContain(
+        [
+          '> No exact match for "catt", falling back to fuzzy search...',
+          'Found 1 document in 1.0 ms (fuzzy matches: "cat", "mat")',
+          `1. ${doc1} score=`,
+        ].join('\n'),
+      );
+      expect(output).toContain('"cat" - position 1\n"mat" - position 3\n');
+      expect(output).toContain(
+        `> Found 1 document in 1.0 ms\n1. ${doc1} score=`,
+      );
+      expect(output).toContain('> Found 0 documents in 1.0 ms\n');
+      expect(output).toContain(
+        [
+          '> No exact match for "humann", falling back to fuzzy search...',
+          'Found 2 documents in 1.0 ms (fuzzy matches: "human")',
+        ].join('\n'),
+      );
+      expect(output).toContain(`${doc2} score=`);
+      expect(output).toContain(`${doc4} score=`);
+      expect(output).not.toContain('doc3.txt');
       expect(output.endsWith('> \nExiting...\n')).toBe(true);
     } finally {
       await corpus.cleanup();
