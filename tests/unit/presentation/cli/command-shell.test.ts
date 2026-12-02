@@ -32,6 +32,7 @@ function createMockEngine(overrides: Partial<ISearchEngine> = {}): ISearchEngine
     search: vi.fn((query: string) => ({
       query,
       status: 'ok' as const,
+      fuzzyExpansions: [],
       totalHits: 0,
       hits: [],
       durationMs: 0,
@@ -283,6 +284,7 @@ describe('Presentation CommandShell', () => {
         search: vi.fn((query: string) => ({
           query,
           status: 'ok' as const,
+          fuzzyExpansions: [],
           totalHits: 2,
           durationMs: 3.5,
           hits: [
@@ -320,6 +322,7 @@ describe('Presentation CommandShell', () => {
         search: vi.fn((query: string) => ({
           query,
           status: 'ok' as const,
+          fuzzyExpansions: [],
           totalHits: 1,
           durationMs: 0.4,
           hits: [
@@ -343,6 +346,7 @@ describe('Presentation CommandShell', () => {
         search: vi.fn((query: string) => ({
           query,
           status: 'ok' as const,
+          fuzzyExpansions: [],
           totalHits: 0,
           durationMs: 0.2,
           hits: [],
@@ -374,6 +378,67 @@ describe('Presentation CommandShell', () => {
         expect(output).toBe(`${message}\n`);
       },
     );
+
+    test('should print fuzzy fallback notice and matched terms when fuzzyExpansions are present', async () => {
+      const engine = createMockEngine({
+        search: vi.fn((query: string) => ({
+          query,
+          status: 'ok' as const,
+          fuzzyExpansions: [{ term: 'catt', matches: ['cat', 'mat'] }],
+          totalHits: 2,
+          durationMs: 1.9,
+          hits: [
+            {
+              rank: 1,
+              docId: toDocId(0),
+              source: './docs/doc001.txt',
+              score: 2.1,
+              matches: [{ term: 'cat', indexedTerm: 'cat', positions: [1] }],
+            },
+            {
+              rank: 2,
+              docId: toDocId(1),
+              source: './docs/doc002.txt',
+              score: 1.5,
+              matches: [{ term: 'mat', indexedTerm: 'mat', positions: [2] }],
+            },
+          ],
+        })),
+      });
+
+      const output = await runSingleCommand('search catt~', engine);
+      expect(output).toBe(
+        'No exact match for "catt", falling back to fuzzy search...\n' +
+          'Found 2 documents in 1.9 ms (fuzzy matches: "cat", "mat")\n' +
+          '1. ./docs/doc001.txt score=2.10\n' +
+          '"cat" - position 1\n' +
+          '2. ./docs/doc002.txt score=1.50\n' +
+          '"mat" - position 2\n',
+      );
+    });
+
+    test('should print notices for multiple fuzzy terms and deduplicate shared fuzzy matches', async () => {
+      const engine = createMockEngine({
+        search: vi.fn((query: string) => ({
+          query,
+          status: 'ok' as const,
+          fuzzyExpansions: [
+            { term: 'catt', matches: ['cat', 'mat'] },
+            { term: 'matt', matches: ['mat', 'bat'] },
+          ],
+          totalHits: 0,
+          durationMs: 1.0,
+          hits: [],
+        })),
+      });
+
+      const output = await runSingleCommand('search catt~ AND matt~', engine);
+      expect(output).toBe(
+        'No exact match for "catt", falling back to fuzzy search...\n' +
+          'No exact match for "matt", falling back to fuzzy search...\n' +
+          'Found 0 documents in 1.0 ms (fuzzy matches: "cat", "mat", "bat")\n',
+      );
+    });
   });
 
   describe('stats command', () => {

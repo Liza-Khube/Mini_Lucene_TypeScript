@@ -98,10 +98,22 @@ export class CommandShell {
       return result.message;
     }
 
-    const docLabel = result.totalHits === 1 ? 'document' : 'documents';
-    const lines: string[] = [
-      `Found ${result.totalHits} ${docLabel} in ${result.durationMs.toFixed(1)} ms`,
+    const lines: string[] = result.fuzzyExpansions.map(
+      (expansion) => `No exact match for "${expansion.term}", falling back to fuzzy search...`,
+    );
+
+    const fuzzyMatches = [
+      ...new Set(result.fuzzyExpansions.flatMap((expansion) => expansion.matches)),
     ];
+    const fuzzySuffix =
+      fuzzyMatches.length > 0
+        ? ` (fuzzy matches: ${fuzzyMatches.map((term) => `"${term}"`).join(', ')})`
+        : '';
+
+    const docLabel = result.totalHits === 1 ? 'document' : 'documents';
+    lines.push(
+      `Found ${result.totalHits} ${docLabel} in ${result.durationMs.toFixed(1)} ms${fuzzySuffix}`,
+    );
 
     for (const hit of result.hits) {
       lines.push(`${hit.rank}. ${hit.source} score=${hit.score.toFixed(2)}`);

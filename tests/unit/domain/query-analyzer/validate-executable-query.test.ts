@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
   assertValidExecutableQuery,
-  type ExecutableQueryNode,
+  type AnalyzedQueryNode,
 } from '../../../../src/domain/query-analyzer/public-api.js';
 
-const validTerm = (value = 'cat', surface = 'cats'): ExecutableQueryNode => ({
+const validTerm = (value = 'cat', surface = 'cats'): AnalyzedQueryNode => ({
   type: 'term',
   value,
   surface,
@@ -12,12 +12,12 @@ const validTerm = (value = 'cat', surface = 'cats'): ExecutableQueryNode => ({
 
 describe('Domain QueryAnalyzer assertValidExecutableQuery', () => {
   test('should accept a valid executable query tree', () => {
-    const valid: ExecutableQueryNode = {
+    const valid: AnalyzedQueryNode = {
       type: 'and',
       left: validTerm(),
       right: {
         type: 'or',
-        left: validTerm('dog', 'dogs'),
+        left: { type: 'fuzzy', value: 'catt', surface: 'catt' },
         right: {
           type: 'not',
           operand: {
@@ -34,7 +34,7 @@ describe('Domain QueryAnalyzer assertValidExecutableQuery', () => {
     expect(() => assertValidExecutableQuery(valid)).not.toThrow();
   });
 
-  test.each<{ name: string; node: ExecutableQueryNode; expectedMessage: string }>([
+  test.each<{ name: string; node: AnalyzedQueryNode; expectedMessage: string }>([
     {
       name: 'term with stop-word surface',
       node: { type: 'term', value: 'the', surface: 'the' },
@@ -43,6 +43,16 @@ describe('Domain QueryAnalyzer assertValidExecutableQuery', () => {
     {
       name: 'term with empty value',
       node: { type: 'term', value: '', surface: 'x' },
+      expectedMessage: 'Invalid executable query: term value must be non-empty',
+    },
+    {
+      name: 'fuzzy term with stop-word surface',
+      node: { type: 'fuzzy', value: 'the', surface: 'the' },
+      expectedMessage: 'Invalid executable query: stop word "the" left in term',
+    },
+    {
+      name: 'fuzzy term with empty value',
+      node: { type: 'fuzzy', value: '', surface: 'x' },
       expectedMessage: 'Invalid executable query: term value must be non-empty',
     },
     {

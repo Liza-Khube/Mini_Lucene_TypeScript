@@ -644,4 +644,125 @@ describe('Application SearchEngine', () => {
       ]);
     });
   });
+
+  describe('fuzzy search (~)', () => {
+    test('should use exact match without fuzzy fallback when the term exists in the index', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'cat.txt', rawText: 'cat' },
+        { source: 'cut.txt', rawText: 'cut' },
+        { source: 'mat.txt', rawText: 'mat' },
+      ]);
+
+      const result = engine.search('cat~');
+      expect(result.status).toBe('ok');
+      if (result.status !== 'ok') throw new Error('Expected ok');
+
+      expect(result.fuzzyExpansions).toStrictEqual([]);
+      expect(result.totalHits).toBe(1);
+      expect(result.hits[0]!.source).toBe('cat.txt');
+      expect(result.hits[0]!.matches).toStrictEqual([
+        { term: 'cat', indexedTerm: 'cat', positions: [1] },
+      ]);
+    });
+
+    test('should fall back to fuzzy matches within distance 2 when the term is missing', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'cat.txt', rawText: 'cat' },
+        { source: 'mat.txt', rawText: 'mat' },
+        { source: 'dog.txt', rawText: 'dog' },
+      ]);
+
+      const result = engine.search('catt~');
+      expect(result.status).toBe('ok');
+      if (result.status !== 'ok') throw new Error('Expected ok');
+
+      expect(result.fuzzyExpansions).toStrictEqual([{ term: 'catt', matches: ['cat', 'mat'] }]);
+      expect(result.totalHits).toBe(2);
+      expect(result.hits.map((h) => h.source).sort()).toStrictEqual(['cat.txt', 'mat.txt']);
+      const bySource = new Map(result.hits.map((h) => [h.source, h]));
+      expect(bySource.get('cat.txt')!.matches).toStrictEqual([
+        { term: 'cat', indexedTerm: 'cat', positions: [1] },
+      ]);
+      expect(bySource.get('mat.txt')!.matches).toStrictEqual([
+        { term: 'mat', indexedTerm: 'mat', positions: [1] },
+      ]);
+    });
+
+    test('should return empty hits and no expansions when nothing is within distance 2', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments(README_CORPUS);
+
+      const result = engine.search('zzzzzz~');
+      expect(result.status).toBe('ok');
+      if (result.status !== 'ok') throw new Error('Expected ok');
+
+      expect(result.fuzzyExpansions).toStrictEqual([]);
+      expect(result.totalHits).toBe(0);
+      expect(result.hits).toStrictEqual([]);
+    });
+
+    test('should return zero hits for phone~ AND number when number is absent from the index', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'phone.txt', rawText: 'phone call' },
+        { source: 'other.txt', rawText: 'warm soup' },
+      ]);
+
+      const result = engine.search('phon~ AND number');
+      expect(result.status).toBe('ok');
+      expect(result.totalHits).toBe(0);
+      expect(result.hits).toStrictEqual([]);
+    });
+
+    test('should return stop-words-only when ~ is applied to a stop word', () => {
+      const engine = new SearchEngine({ clock: () => 0 });
+      engine.indexDocuments(README_CORPUS);
+
+      expect(engine.search('the~')).toStrictEqual({
+        query: 'the~',
+        status: 'stop-words-only',
+        message: 'Query contains only stop words',
+        totalHits: 0,
+        hits: [],
+        durationMs: 0,
+      });
+    });
+
+    test('should support negated fuzzy terms and complex boolean/phrase combinations', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'doc1.txt', rawText: 'people love brown pillow' },
+        { source: 'doc2.txt', rawText: 'human kindness' },
+        { source: 'doc3.txt', rawText: 'people gather' },
+        { source: 'doc4.txt', rawText: 'warm soup' },
+      ]);
+
+      const negated = engine.search('human~ OR NOT catt~');
+      expect(negated.status).toBe('ok');
+
+      const complex = engine.search('(people OR humann~) AND NOT "brown pillow"');
+      expect(complex.status).toBe('ok');
+      if (complex.status !== 'ok') throw new Error('Expected ok');
+
+      expect(complex.fuzzyExpansions).toStrictEqual([{ term: 'humann', matches: ['human'] }]);
+      expect(complex.hits.map((h) => h.source).sort()).toStrictEqual(['doc2.txt', 'doc3.txt']);
+    });
+
+    test('should exclude documents matching fuzzy-expanded negated terms', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'cat-dog.txt', rawText: 'cat dog' },
+        { source: 'mat-dog.txt', rawText: 'mat dog' },
+        { source: 'dog.txt', rawText: 'dog alone' },
+      ]);
+
+      const result = engine.search('dog AND NOT catt~');
+      expect(result.status).toBe('ok');
+      if (result.status !== 'ok') throw new Error('Expected ok');
+
+      expect(result.hits.map((h) => h.source)).toStrictEqual(['dog.txt']);
+    });
+  });
 });

@@ -43,6 +43,55 @@ describe('Domain QueryAnalyzer', () => {
       );
     });
 
+    describe('fuzzy terms', () => {
+      test.each([
+        { raw: 'pillows', expected: 'pillow' },
+        { raw: 'humann', expected: 'humann' },
+        { raw: 'cats', expected: 'cat' },
+      ])('should normalize and stem fuzzy term "$raw" to "$expected"', ({ raw, expected }) => {
+        expect(analyzeQuery({ type: 'fuzzy', value: raw })).toStrictEqual({
+          kind: 'query',
+          node: {
+            type: 'fuzzy',
+            value: expected,
+            surface: raw,
+          },
+        });
+      });
+
+      test('should drop stop-word fuzzy term and prune it from boolean expressions', () => {
+        expect(analyze('the~')).toStrictEqual({ kind: 'stop-words-only' });
+        expect(analyze('the~ AND cats')).toStrictEqual({
+          kind: 'query',
+          node: { type: 'term', value: 'cat', surface: 'cats' },
+        });
+      });
+
+      test('should preserve fuzzy nodes inside complex boolean queries', () => {
+        expect(analyze('(people OR humann~) AND NOT "brown pillow"')).toStrictEqual({
+          kind: 'query',
+          node: {
+            type: 'and',
+            left: {
+              type: 'or',
+              left: { type: 'term', value: 'peopl', surface: 'people' },
+              right: { type: 'fuzzy', value: 'humann', surface: 'humann' },
+            },
+            right: {
+              type: 'not',
+              operand: {
+                type: 'phrase',
+                terms: [
+                  { value: 'brown', offset: 0, surface: 'brown' },
+                  { value: 'pillow', offset: 1, surface: 'pillow' },
+                ],
+              },
+            },
+          },
+        });
+      });
+    });
+
     describe('phrases', () => {
       test('should stem terms and assign zero-based offsets when no stop words are present', () => {
         expect(analyze('"brown pillows"')).toStrictEqual({

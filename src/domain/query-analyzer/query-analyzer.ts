@@ -1,11 +1,11 @@
 import { invariantChecksEnabled } from '../../shared/invariants.js';
 import type { QueryNode } from '../query-parser/public-api.js';
 import { isStopWord, stem } from '../text-analyzer/public-api.js';
-import type { AnalyzedQuery, ExecutableQueryNode, IPhraseTerm } from './types.js';
+import type { AnalyzedQuery, AnalyzedQueryNode, IPhraseTerm } from './types.js';
 import { assertValidExecutableQuery } from './validate-executable-query.js';
 
 const VANISHED: unique symbol = Symbol('vanished');
-type AnalysisResult = ExecutableQueryNode | typeof VANISHED;
+type AnalysisResult = AnalyzedQueryNode | typeof VANISHED;
 
 type AnalysisFrame =
   | { readonly kind: 'visit'; readonly node: QueryNode }
@@ -21,11 +21,11 @@ function popResult(results: AnalysisResult[]): AnalysisResult {
   return value;
 }
 
-function analyzeTerm(rawTerm: string): AnalysisResult {
+function analyzeTerm(type: 'term' | 'fuzzy', rawTerm: string): AnalysisResult {
   if (isStopWord(rawTerm)) {
     return VANISHED;
   }
-  return { type: 'term', value: stem(rawTerm), surface: rawTerm };
+  return { type, value: stem(rawTerm), surface: rawTerm };
 }
 
 function analyzePhrase(rawTerms: readonly string[]): AnalysisResult {
@@ -58,7 +58,8 @@ function visitAnalyzeNode(
 ): void {
   switch (node.type) {
     case 'term':
-      results.push(analyzeTerm(node.value));
+    case 'fuzzy':
+      results.push(analyzeTerm(node.type, node.value));
       return;
     case 'phrase':
       results.push(analyzePhrase(node.terms));

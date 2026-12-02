@@ -4,7 +4,7 @@ import {
   ParseError,
   parseQuery,
 } from '../../../../src/domain/query-parser/public-api.js';
-import { EMPTY, and, nest, not, or, parsed, phrase, term } from './fixtures.js';
+import { EMPTY, and, fuzzy, nest, not, or, parsed, phrase, term } from './fixtures.js';
 
 function expectParseError(query: string, expectedMessage: string): void {
   let caught: unknown;
@@ -471,11 +471,63 @@ describe('Domain QueryParser', () => {
       );
     });
 
-    describe('fuzzy terms in MVP grammar', () => {
-      test.each(['catt~', 'cat AND dog~', '~'])(
-        'should throw ParseError for %j because ~ is not supported in MVP',
+    describe('fuzzy terms', () => {
+      test.each([
+        { query: 'catt~', expected: 'catt' },
+        { query: 'Cat~', expected: 'cat' },
+        { query: '2024~', expected: '2024' },
+        { query: 'café~', expected: 'caf' },
+        { query: '  catt~  ', expected: 'catt' },
+      ])('should parse $query into a fuzzy node with value "$expected"', ({ query, expected }) => {
+        expect(parseQuery(query)).toStrictEqual(parsed(fuzzy(expected)));
+      });
+
+      test.each([
+        { query: 'cat dog~', expected: and(term('cat'), fuzzy('dog')) },
+        { query: 'cat~ dog', expected: and(fuzzy('cat'), term('dog')) },
+        { query: 'cat~ dog~', expected: and(fuzzy('cat'), fuzzy('dog')) },
+        { query: 'catt~(dog)', expected: and(fuzzy('catt'), term('dog')) },
+        { query: 'catt~"brown pillow"', expected: and(fuzzy('catt'), phrase('brown', 'pillow')) },
+        { query: 'NOT catt~', expected: not(fuzzy('catt')) },
+        {
+          query: '(people OR humann~) AND NOT "brown pillow"',
+          expected: and(or(term('people'), fuzzy('humann')), not(phrase('brown', 'pillow'))),
+        },
+      ])('should combine fuzzy terms with boolean operators and phrases in $query', ({ query, expected }) => {
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
+      });
+
+      test.each(['~', '~cat', 'cat ~', '(cat)~', '(cat OR dog)~', 'cat~~', '---~', '!!!~'])(
+        'should throw ParseError when "~" does not immediately follow a single term in %j',
         (query) => {
-          expectParseError(query, 'Fuzzy search operator "~" is not supported in MVP');
+          expectParseError(query, 'Fuzzy search operator "~" must immediately follow a single term');
+        },
+      );
+
+      test.each(['"brown pillow"~', '"cat"~', 'e-mail~', 'cat-dog~'])(
+        'should throw ParseError when "~" is applied to a phrase in %j',
+        (query) => {
+          expectParseError(query, 'Fuzzy search operator "~" cannot be applied to phrases');
+        },
+      );
+
+      test.each(['AND', 'OR', 'NOT'])(
+        'should throw ParseError when "~" is applied to operator %s',
+        (operator) => {
+          expectParseError(
+            `${operator}~`,
+            `Fuzzy search operator "~" cannot be applied to operator "${operator}"`,
+          );
+        },
+      );
+
+      test.each(['cat~2', 'cat~1', 'cat~dog'])(
+        'should throw ParseError when "~" is followed by characters without a separator in %j',
+        (query) => {
+          expectParseError(
+            query,
+            'Fuzzy search operator "~" cannot be followed by characters without a separator',
+          );
         },
       );
     });

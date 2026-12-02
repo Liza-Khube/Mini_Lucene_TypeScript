@@ -1,14 +1,15 @@
 import { isStopWord } from '../text-analyzer/public-api.js';
-import type { ExecutableQueryNode } from './types.js';
+import type { AnalyzedQueryNode } from './types.js';
 
-export function assertValidExecutableQuery(root: ExecutableQueryNode): void {
-  const stack: ExecutableQueryNode[] = [root];
+export function assertValidExecutableQuery(root: AnalyzedQueryNode): void {
+  const stack: AnalyzedQueryNode[] = [root];
 
   while (stack.length > 0) {
     const node = stack.pop()!;
 
     switch (node.type) {
       case 'term':
+      case 'fuzzy':
         if (node.value === '') {
           throw new Error('Invalid executable query: term value must be non-empty');
         }

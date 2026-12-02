@@ -1,7 +1,7 @@
-import type { ExecutableQueryNode, IPositiveTerm } from './types.js';
+import type { AnalyzedQueryNode, IPositiveTerm } from './types.js';
 
 interface ITraversalFrame {
-  readonly node: ExecutableQueryNode;
+  readonly node: AnalyzedQueryNode;
   readonly negated: boolean;
 }
 
@@ -15,7 +15,7 @@ function recordPositiveTerm(
   }
 }
 
-export function extractPositiveTerms(ast: ExecutableQueryNode): IPositiveTerm[] {
+export function extractPositiveTerms(ast: AnalyzedQueryNode): IPositiveTerm[] {
   const stack: ITraversalFrame[] = [{ node: ast, negated: false }];
   const byIndexedTerm = new Map<string, IPositiveTerm>();
 
@@ -24,6 +24,7 @@ export function extractPositiveTerms(ast: ExecutableQueryNode): IPositiveTerm[] 
 
     switch (node.type) {
       case 'term':
+      case 'fuzzy':
         if (!negated) {
           recordPositiveTerm(byIndexedTerm, node.value, node.surface);
         }
