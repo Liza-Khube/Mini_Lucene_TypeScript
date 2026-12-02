@@ -78,6 +78,11 @@ class RecursiveDescentParser {
       return { type: 'term', value: token.value };
     }
 
+    if (token.type === 'FUZZY') {
+      this.advance();
+      return { type: 'fuzzy', value: token.value };
+    }
+
     if (token.type === 'PHRASE') {
       this.advance();
       return { type: 'phrase', terms: [...token.terms] };
@@ -111,6 +116,7 @@ class RecursiveDescentParser {
     return (
       token.type === 'NOT' ||
       token.type === 'TERM' ||
+      token.type === 'FUZZY' ||
       token.type === 'PHRASE' ||
       token.type === 'LPAREN'
     );

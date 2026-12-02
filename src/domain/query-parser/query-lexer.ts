@@ -3,6 +3,7 @@ import { ParseError } from './error.js';
 
 export type QueryToken =
   | { readonly type: 'TERM'; readonly value: string }
+  | { readonly type: 'FUZZY'; readonly value: string }
   | { readonly type: 'PHRASE'; readonly terms: readonly string[] }
   | { readonly type: 'AND' }
   | { readonly type: 'OR' }
@@ -36,6 +37,27 @@ function pushWordToken(rawWord: string, tokens: QueryToken[]): void {
   }
 }
 
+function pushFuzzyWordToken(rawWord: string, nextChar: string, tokens: QueryToken[]): void {
+  if (nextChar !== '' && !isWordBoundary(nextChar)) {
+    throw new ParseError(
+      'Fuzzy search operator "~" cannot be followed by characters without a separator',
+    );
+  }
+  if (rawWord === 'AND' || rawWord === 'OR' || rawWord === 'NOT') {
+    throw new ParseError(`Fuzzy search operator "~" cannot be applied to operator "${rawWord}"`);
+  }
+
+  const terms = tokenize(rawWord).map((token) => token.term);
+  if (terms.length === 0) {
+    throw new ParseError('Fuzzy search operator "~" must immediately follow a single term');
+  }
+  if (terms.length !== 1) {
+    throw new ParseError('Fuzzy search operator "~" cannot be applied to phrases');
+  }
+
+  tokens.push({ type: 'FUZZY', value: terms[0]! });
+}
+
 export function tokenizeQuery(query: string): QueryToken[] {
   const tokens: QueryToken[] = [];
   let i = 0;
@@ -44,7 +66,10 @@ export function tokenizeQuery(query: string): QueryToken[] {
     const ch = query.charAt(i);
 
     if (ch === '~') {
-      throw new ParseError('Fuzzy search operator "~" is not supported in MVP');
+      if (query.charAt(i - 1) === '"') {
+        throw new ParseError('Fuzzy search operator "~" cannot be applied to phrases');
+      }
+      throw new ParseError('Fuzzy search operator "~" must immediately follow a single term');
     }
 
     if (ch === '(') {
@@ -85,7 +110,13 @@ export function tokenizeQuery(query: string): QueryToken[] {
     while (i < query.length && !isWordBoundary(query.charAt(i))) {
       i += 1;
     }
-    pushWordToken(query.slice(start, i), tokens);
+    const rawWord = query.slice(start, i);
+    if (query.charAt(i) === '~') {
+      i += 1;
+      pushFuzzyWordToken(rawWord, query.charAt(i), tokens);
+    } else {
+      pushWordToken(rawWord, tokens);
+    }
   }
 
   return tokens;
