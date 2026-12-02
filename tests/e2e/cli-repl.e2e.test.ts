@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -103,6 +103,7 @@ describe('E2E CLI REPL with real SearchEngine', () => {
         'Indexed 4 documents, 8 unique terms (1.0 ms)',
         '> Documents: 4',
         'Unique terms: 8',
+        `Index size: ${engine.stats().indexSizeBytes} bytes`,
         '> Found 3 documents in 1.0 ms',
         `1. ${doc1} score=0.41`,
         '"pillow" - position 4',
@@ -150,15 +151,18 @@ describe('E2E CLI REPL with real SearchEngine', () => {
 
     try {
       const missingDir = join(corpus.dirPath, 'does-not-exist');
+      const missingFile = join(corpus.dirPath, 'missing.bin');
       const regularFile = join(corpus.dirPath, 'a.txt');
+      const savePath = join(corpus.dirPath, 'early.bin');
       const engine = new SearchEngine();
 
       const output = await runReplSession(engine, [
         'search people',
         'stats',
+        `save ${savePath}`,
         `index ${missingDir}`,
         `index ${regularFile}`,
-        'load docs.bin',
+        `load ${missingFile}`,
         'unknown',
         'index',
         'search',
@@ -172,6 +176,9 @@ describe('E2E CLI REPL with real SearchEngine', () => {
         'search ~',
         'search "brown pillow"~',
         `index ${missingDir}`,
+        `load ${regularFile}`,
+        `load ${missingFile}`,
+        'save',
         'stats',
         'search people',
         'exit',
@@ -181,12 +188,16 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       expect(lines[0]).toBe('Mini-Lucene Search Engine');
       expect(output).toContain(
         '> Error: Index is not initialized. Index a directory or document collection first.\n'.repeat(
-          2,
+          3,
         ),
       );
       expect(output).toContain(`> Error: Directory "${missingDir}" does not exist\n`);
       expect(output).toContain(`> Error: Path "${regularFile}" is not a directory\n`);
-      expect(output).toContain('> Unknown command: load\nType "help"\n');
+      expect(output).toContain(`> Error: Index file "${missingFile}" does not exist\n`);
+      expect(output).toContain(
+        `> Error: Cannot load index file "${regularFile}": Corrupted index data: not a Mini-Lucene index file (bad magic number)\n`,
+      );
+      expect(output).toContain('> Usage: save <file>\n');
       expect(output).toContain('> Unknown command: unknown\nType "help"\n');
       expect(output).toContain('> Usage: index <path>\n');
       expect(output).toContain('> Usage: search <query>\n');
@@ -203,9 +214,81 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       expect(output).toContain(
         '> Error: Fuzzy search operator "~" cannot be applied to phrases\n',
       );
-      expect(output).toContain('> Documents: 2\nUnique terms: 5\n');
+      expect(output).toMatch(/> Documents: 2\nUnique terms: 5\nIndex size: \d+ bytes\n/);
       expect(output).toContain(`1. ${regularFile} score=0.64\n"people" - position 1\n`);
       expect(output.endsWith('> \nExiting...\n')).toBe(true);
+    } finally {
+      await corpus.cleanup();
+    }
+  });
+
+  test('index lifecycle and persistence: index, stats, save, restart, load gives identical stats, Top-K results, and BM25 scores', async () => {
+    const corpus = await createDiskCorpus({
+      'doc1.txt': 'a brown and pillow',
+      'doc2.txt': 'brown pillow soft',
+      'doc3.txt': 'people gather and people love pillows',
+      'doc4.txt': 'warm soup for people',
+      'nested/doc5.txt': 'human kindness and warm people',
+    });
+    const indexFile = join(corpus.dirPath, 'docs.bin');
+    const queries = [
+      'search pillow',
+      'search people AND NOT soup',
+      'search (pillow OR soup) AND NOT love',
+      'search "brown of pillow"',
+      'search humann~',
+      'search unicorn',
+    ];
+
+    try {
+      let tickBefore = 0;
+      const firstEngine = new SearchEngine({ clock: () => (tickBefore += 1) });
+      const firstSession = await runReplSession(firstEngine, [
+        `index ${corpus.dirPath}`,
+        'stats',
+        ...queries,
+        `save ${indexFile}`,
+        'exit',
+      ]);
+
+      let tickAfter = 0;
+      const restartedEngine = new SearchEngine({ clock: () => (tickAfter += 1) });
+      const secondSession = await runReplSession(restartedEngine, [
+        'stats',
+        `load ${indexFile}`,
+        'stats',
+        ...queries,
+        'exit',
+      ]);
+
+      const indexSize = (await stat(indexFile)).size;
+      const statsBlock = `Documents: 5\nUnique terms: 10\nIndex size: ${indexSize} bytes\n`;
+      expect(firstSession).toContain(`> Indexed 5 documents, 10 unique terms (1.0 ms)\n> ${statsBlock}`);
+      expect(firstSession).toContain(`> Saved to ${indexFile}\n`);
+      expect(secondSession).toContain(
+        '> Error: Index is not initialized. Index a directory or document collection first.\n',
+      );
+      expect(secondSession).toContain(
+        `> Loaded 5 documents, 10 unique terms from ${indexFile} (1.0 ms)\n> ${statsBlock}`,
+      );
+
+      const searchOutput = (transcript: string): string => {
+        const start = transcript.indexOf('> Found');
+        const end = transcript.lastIndexOf('> ');
+        return transcript.slice(start, end);
+      };
+      const firstResults = searchOutput(firstSession);
+      expect(firstResults.length).toBeGreaterThan(0);
+      expect(firstResults).toContain('score=');
+      expect(firstResults).toContain('No exact match for "humann", falling back to fuzzy search...');
+      expect(searchOutput(secondSession)).toBe(firstResults.replace(/> Saved to .*\n/, ''));
+
+      const doc1 = join(corpus.dirPath, 'doc1.txt');
+      expect(secondSession).toContain(
+        `> Found 1 document in 1.0 ms\n1. ${doc1} score=`,
+      );
+      expect(secondSession).toContain('"brown" - position 2\n"pillow" - position 4\n');
+      expect(secondSession.endsWith('> \nExiting...\n')).toBe(true);
     } finally {
       await corpus.cleanup();
     }
