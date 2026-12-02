@@ -1,116 +1,148 @@
 import { describe, expect, test } from 'vitest';
 
-import { analyzeQuery } from '../../../../src/domain/query-analyzer/public-api.js';
+import {
+  analyzeQuery,
+  type AnalyzedQuery,
+} from '../../../../src/domain/query-analyzer/public-api.js';
 import { parseQuery } from '../../../../src/domain/query-parser/public-api.js';
+
+function analyze(query: string): AnalyzedQuery {
+  const parsed = parseQuery(query);
+  if (parsed.kind === 'empty') {
+    throw new Error(`Expected non-empty query for ${JSON.stringify(query)}`);
+  }
+  return analyzeQuery(parsed.ast);
+}
 
 describe('Domain QueryAnalyzer', () => {
   describe(analyzeQuery.name, () => {
-    test('should return null when input AST is null', () => {
-      expect(analyzeQuery(null)).toBeNull();
-    });
-
     describe('terms', () => {
       test.each([
         { raw: 'pillows', expected: 'pillow' },
-        { raw: 'People', expected: 'peopl' },
+        { raw: 'people', expected: 'peopl' },
         { raw: 'running', expected: 'run' },
         { raw: 'cats', expected: 'cat' },
       ])('should normalize and stem "$raw" to "$expected"', ({ raw, expected }) => {
         expect(analyzeQuery({ type: 'term', value: raw })).toStrictEqual({
-          type: 'term',
-          value: expected,
+          kind: 'query',
+          node: {
+            type: 'term',
+            value: expected,
+            surface: raw,
+          },
         });
       });
 
-      test.each(['the', 'and', 'or', 'not', 'of', 'in', 'THE', ''])(
-        'should drop stop-word or empty term %j by returning null',
+      test.each(['the', 'and', 'or', 'not', 'of', 'in'])(
+        'should drop stop-word term %j by returning stop-words-only',
         (raw) => {
-          expect(analyzeQuery({ type: 'term', value: raw })).toBeNull();
+          expect(analyzeQuery({ type: 'term', value: raw })).toStrictEqual({
+            kind: 'stop-words-only',
+          });
         },
       );
     });
 
     describe('phrases', () => {
       test('should stem terms and assign zero-based offsets when no stop words are present', () => {
-        expect(analyzeQuery(parseQuery('"brown pillows"'))).toStrictEqual({
-          type: 'phrase',
-          terms: [
-            { value: 'brown', offset: 0 },
-            { value: 'pillow', offset: 1 },
-          ],
+        expect(analyze('"brown pillows"')).toStrictEqual({
+          kind: 'query',
+          node: {
+            type: 'phrase',
+            terms: [
+              { value: 'brown', offset: 0, surface: 'brown' },
+              { value: 'pillow', offset: 1, surface: 'pillows' },
+            ],
+          },
         });
       });
 
       test('should omit leading, middle, and trailing stop words while preserving offsets', () => {
-        expect(analyzeQuery(parseQuery('"the brown of pillows in"'))).toStrictEqual({
-          type: 'phrase',
-          terms: [
-            { value: 'brown', offset: 1 },
-            { value: 'pillow', offset: 3 },
-          ],
+        expect(analyze('"the brown of pillows in"')).toStrictEqual({
+          kind: 'query',
+          node: {
+            type: 'phrase',
+            terms: [
+              { value: 'brown', offset: 1, surface: 'brown' },
+              { value: 'pillow', offset: 3, surface: 'pillows' },
+            ],
+          },
         });
       });
 
-      test('should return null for a phrase containing only stop words', () => {
-        expect(analyzeQuery(parseQuery('"the and of"'))).toBeNull();
-      });
-
-      test('should drop empty strings inside manual phrase node while keeping offsets', () => {
-        expect(analyzeQuery({ type: 'phrase', terms: ['', 'cats'] })).toStrictEqual({
-          type: 'phrase',
-          terms: [{ value: 'cat', offset: 1 }],
-        });
+      test('should return stop-words-only for a phrase containing only stop words', () => {
+        expect(analyze('"the and of"')).toStrictEqual({ kind: 'stop-words-only' });
       });
     });
 
     describe('boolean pruning', () => {
-      test('should drop stop-word operands from implicit and explicit AND', () => {
-        expect(analyzeQuery(parseQuery('people and soup'))).toStrictEqual({
-          type: 'and',
-          left: { type: 'term', value: 'peopl' },
-          right: { type: 'term', value: 'soup' },
-        });
-        expect(analyzeQuery(parseQuery('the AND cats'))).toStrictEqual({
-          type: 'term',
-          value: 'cat',
-        });
-        expect(analyzeQuery(parseQuery('cats AND of'))).toStrictEqual({
-          type: 'term',
-          value: 'cat',
-        });
+      test.each([
+        {
+          query: 'people and soup',
+          expected: {
+            kind: 'query' as const,
+            node: {
+              type: 'and' as const,
+              left: { type: 'term' as const, value: 'peopl', surface: 'people' },
+              right: { type: 'term' as const, value: 'soup', surface: 'soup' },
+            },
+          },
+        },
+        {
+          query: 'the AND cats',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'cat', surface: 'cats' },
+          },
+        },
+        {
+          query: 'cats AND of',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'cat', surface: 'cats' },
+          },
+        },
+        {
+          query: 'the OR dogs',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'dog', surface: 'dogs' },
+          },
+        },
+        {
+          query: 'dogs OR in',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'dog', surface: 'dogs' },
+          },
+        },
+        {
+          query: 'NOT cats',
+          expected: {
+            kind: 'query' as const,
+            node: {
+              type: 'not' as const,
+              operand: { type: 'term' as const, value: 'cat', surface: 'cats' },
+            },
+          },
+        },
+        {
+          query: '(the AND of) OR (cats AND NOT in)',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'cat', surface: 'cats' },
+          },
+        },
+      ])('should prune stop-word operands in "$query"', ({ query, expected }) => {
+        expect(analyze(query)).toStrictEqual(expected);
       });
 
-      test('should drop stop-word operands from OR', () => {
-        expect(analyzeQuery(parseQuery('the OR dogs'))).toStrictEqual({
-          type: 'term',
-          value: 'dog',
-        });
-        expect(analyzeQuery(parseQuery('dogs OR in'))).toStrictEqual({
-          type: 'term',
-          value: 'dog',
-        });
-      });
-
-      test('should return null when all operands in AND or OR are stop words', () => {
-        expect(analyzeQuery(parseQuery('the AND of'))).toBeNull();
-        expect(analyzeQuery(parseQuery('the OR of'))).toBeNull();
-      });
-
-      test('should return null for NOT when its operand reduces to null, and preserve NOT otherwise', () => {
-        expect(analyzeQuery(parseQuery('NOT the'))).toBeNull();
-        expect(analyzeQuery(parseQuery('NOT "the and of"'))).toBeNull();
-        expect(analyzeQuery(parseQuery('NOT cats'))).toStrictEqual({
-          type: 'not',
-          operand: { type: 'term', value: 'cat' },
-        });
-      });
-
-      test('should collapse nested expressions where entire subtrees are stop words', () => {
-        expect(analyzeQuery(parseQuery('(the AND of) OR (cats AND NOT in)'))).toStrictEqual({
-          type: 'term',
-          value: 'cat',
-        });
-      });
+      test.each(['the AND of', 'the OR of', 'NOT the', 'NOT "the and of"'])(
+        'should return stop-words-only when all operands vanish in %j',
+        (query) => {
+          expect(analyze(query)).toStrictEqual({ kind: 'stop-words-only' });
+        },
+      );
     });
   });
 });

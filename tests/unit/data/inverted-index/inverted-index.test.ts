@@ -3,13 +3,10 @@ import {
   DuplicateSourceError,
   InvalidTokenPositionError,
   InvertedIndex,
+  assertIndexConsistent,
+  toDocId,
 } from '../../../../src/data/inverted-index/public-api.js';
-import type {
-  DocId,
-  IDocumentInfo,
-  IPosting,
-  IToken,
-} from '../../../../src/data/inverted-index/public-api.js';
+import type { DocId, IToken } from '../../../../src/data/inverted-index/public-api.js';
 import {
   SAMPLE_DOCS,
   SAMPLE_TERMS,
@@ -17,7 +14,6 @@ import {
   toTokens,
   wordsOfLength,
   type DocSpec,
-  type Mutable,
 } from './fixtures.js';
 
 describe('Data InvertedIndex', () => {
@@ -31,11 +27,10 @@ describe('Data InvertedIndex', () => {
       expect(Number.isNaN(index.averageDocumentLength)).toBe(false);
     });
 
-    test('should have no DocIds and return undefined from getDocument()', () => {
+    test('should return undefined from getDocument() on an empty index', () => {
       const index = new InvertedIndex();
 
-      expect(index.getAllDocIds()).toEqual([]);
-      expect(index.getDocument(0)).toBeUndefined();
+      expect(index.getDocument(toDocId(0))).toBeUndefined();
     });
 
     test.each(['cat', '', 'two words', 'ünïcödé', '42'])(
@@ -43,18 +38,38 @@ describe('Data InvertedIndex', () => {
       (term) => {
         const index = new InvertedIndex();
 
-        expect(index.hasTerm(term)).toBe(false);
         expect(index.getPostings(term).toArray()).toEqual([]);
         expect(index.getPostings(term).hasNext()).toBe(false);
-        expect(index.getPositions(term, 0).toArray()).toEqual([]);
-        expect(index.getPositions(term, 0).hasNext()).toBe(false);
-        expect(index.getTermFrequency(term, 0)).toBe(0);
+        expect(index.getPositions(term, toDocId(0)).toArray()).toEqual([]);
+        expect(index.getPositions(term, toDocId(0)).hasNext()).toBe(false);
+        expect(index.getTermFrequency(term, toDocId(0))).toBe(0);
         expect(index.getDocumentFrequency(term)).toBe(0);
       },
     );
   });
 
   describe('DocId assignment', () => {
+    test('should return 0 for toDocId(0)', () => {
+      expect(toDocId(0)).toBe(0);
+    });
+
+    test.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+      'should throw RangeError from toDocId(%s)',
+      (value) => {
+        let caught: unknown;
+        try {
+          toDocId(value);
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({
+          message: `DocId must be a non-negative integer, got ${value}`,
+        });
+      },
+    );
+
     test('should assign DocId 0 to the first added document', () => {
       const index = new InvertedIndex();
 
@@ -72,7 +87,6 @@ describe('Data InvertedIndex', () => {
 
         const expected = Array.from({ length: count }, (_, i) => i);
         expect(ids).toEqual(expected);
-        expect(index.getAllDocIds()).toEqual(expected);
       },
     );
 
@@ -101,12 +115,13 @@ describe('Data InvertedIndex', () => {
       const first = buildIndex(SAMPLE_DOCS);
       const second = buildIndex(SAMPLE_DOCS);
 
-      expect(second.getAllDocIds()).toEqual(first.getAllDocIds());
+      expect(second.documentCount).toBe(first.documentCount);
       expect(second.termCount).toBe(first.termCount);
       for (const term of SAMPLE_TERMS) {
         expect(second.getPostings(term).toArray()).toEqual(first.getPostings(term).toArray());
       }
-      for (const docId of first.getAllDocIds()) {
+      for (let i = 0; i < first.documentCount; i += 1) {
+        const docId = toDocId(i);
         expect(second.getDocument(docId)).toEqual(first.getDocument(docId));
       }
     });
@@ -129,7 +144,7 @@ describe('Data InvertedIndex', () => {
       expect(index.getDocument(id)).toEqual({ docId: 0, source: 'a.txt', length: 3 });
     });
 
-    test.each([-1, 2, 99, 1.5, Number.NaN])(
+    test.each([2, 99])(
       'should return undefined for the unknown DocId %s',
       (unknownId) => {
         const index = buildIndex([
@@ -137,7 +152,7 @@ describe('Data InvertedIndex', () => {
           ['b.txt', 'dog'],
         ]);
 
-        expect(index.getDocument(unknownId)).toBeUndefined();
+        expect(index.getDocument(toDocId(unknownId))).toBeUndefined();
       },
     );
 
@@ -145,8 +160,8 @@ describe('Data InvertedIndex', () => {
       const index = new InvertedIndex();
       index.addDocument('people.txt', toTokens('cat'));
 
-      expect(index.hasTerm('people.txt')).toBe(false);
-      expect(index.hasTerm('people')).toBe(false);
+      expect(index.getDocumentFrequency('people.txt')).toBe(0);
+      expect(index.getDocumentFrequency('people')).toBe(0);
       expect(index.termCount).toBe(1);
     });
   });
@@ -156,18 +171,31 @@ describe('Data InvertedIndex', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat'));
 
-      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(DuplicateSourceError);
+      let caught: unknown;
+      try {
+        index.addDocument('a.txt', toTokens('dog'));
+      } catch (error: unknown) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(DuplicateSourceError);
+      expect(caught).toMatchObject({
+        name: 'DuplicateSourceError',
+        message: 'Document source "a.txt" is already indexed',
+      });
     });
 
-    test('should leave the index unchanged after a rejected duplicate', () => {
+    test('should leave the index unchanged after rejecting a duplicate', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat'));
 
-      expect(() => index.addDocument('a.txt', toTokens('dog fish'))).toThrow();
+      expect(() => index.addDocument('a.txt', toTokens('dog fish'))).toThrow(DuplicateSourceError);
+      expect(() => index.addDocument('a.txt', toTokens('dog fish'))).toThrow(
+        'Document source "a.txt" is already indexed',
+      );
 
       expect(index.documentCount).toBe(1);
       expect(index.termCount).toBe(1);
-      expect(index.hasTerm('dog')).toBe(false);
       expect(index.getPostings('dog').toArray()).toEqual([]);
       expect(index.getDocumentFrequency('cat')).toBe(1);
       expect(index.averageDocumentLength).toBe(1);
@@ -176,10 +204,13 @@ describe('Data InvertedIndex', () => {
     test('should not consume a DocId when a duplicate is rejected', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat'));
-      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow();
+      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(DuplicateSourceError);
+      expect(() => index.addDocument('a.txt', toTokens('dog'))).toThrow(
+        'Document source "a.txt" is already indexed',
+      );
 
       expect(index.addDocument('b.txt', toTokens('dog'))).toBe(1);
-      expect(index.getAllDocIds()).toEqual([0, 1]);
+      expect(index.documentCount).toBe(2);
     });
 
     test.each([
@@ -199,6 +230,24 @@ describe('Data InvertedIndex', () => {
   });
 
   describe('token position validation', () => {
+    test('should throw InvalidTokenPositionError with name and message on position 0', () => {
+      const index = new InvertedIndex();
+
+      let caught: unknown;
+      try {
+        index.addDocument('a.txt', [{ term: 'cat', position: 0 }]);
+      } catch (error: unknown) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(InvalidTokenPositionError);
+      expect(caught).toMatchObject({
+        name: 'InvalidTokenPositionError',
+        message:
+          'Invalid token position 0: positions must be strictly ascending positive integers (previous: 0)',
+      });
+    });
+
     test.each([
       { name: 'zero position', tokens: [{ term: 'cat', position: 0 }] },
       { name: 'negative position', tokens: [{ term: 'cat', position: -1 }] },
@@ -237,8 +286,8 @@ describe('Data InvertedIndex', () => {
 
       expect(index.documentCount).toBe(1);
       expect(index.termCount).toBe(1);
-      expect(index.hasTerm('dog')).toBe(false);
-      expect(index.hasTerm('fish')).toBe(false);
+      expect(index.getDocumentFrequency('dog')).toBe(0);
+      expect(index.getDocumentFrequency('fish')).toBe(0);
       expect(index.averageDocumentLength).toBe(1);
       expect(index.addDocument('b.txt', toTokens('bird'))).toBe(1);
     });
@@ -295,7 +344,7 @@ describe('Data InvertedIndex', () => {
       expect(() => index.addDocument('empty.txt', [])).not.toThrow();
       expect(index.documentCount).toBe(1);
       expect(index.termCount).toBe(0);
-      expect(index.getDocument(0)).toEqual({ docId: 0, source: 'empty.txt', length: 0 });
+      expect(index.getDocument(toDocId(0))).toEqual({ docId: 0, source: 'empty.txt', length: 0 });
     });
 
     test('should not include an empty document in postings and should not break later DocIds', () => {
@@ -311,7 +360,7 @@ describe('Data InvertedIndex', () => {
           .toArray()
           .map((p) => p.docId),
       ).toEqual([0, 2]);
-      expect(index.getAllDocIds()).toEqual([0, 1, 2]);
+      expect(index.documentCount).toBe(3);
     });
 
     test('should index a single-word document', () => {
@@ -332,27 +381,30 @@ describe('Data InvertedIndex', () => {
       expect(index.getPostings('dog').toArray()).toEqual([{ docId: 0, positions: [2] }]);
     });
 
-    test('should iterate postings and positions via cursor methods and for..of', () => {
+    test('should iterate postings and positions via toArray and for..of', () => {
       const index = buildIndex(SAMPLE_DOCS);
 
       const postingsCursor = index.getPostings('cat');
       expect(postingsCursor.hasNext()).toBe(true);
-      expect(postingsCursor.next()).toEqual({ docId: 0, positions: [1, 3, 4] });
-      expect(postingsCursor.current()).toEqual({ docId: 0, positions: [1, 3, 4] });
-      expect(postingsCursor.next()).toEqual({ docId: 1, positions: [1] });
-      expect(postingsCursor.hasNext()).toBe(false);
-      expect(postingsCursor.next()).toBeUndefined();
+      expect(postingsCursor.toArray()).toEqual([
+        { docId: 0, positions: [1, 3, 4] },
+        { docId: 1, positions: [1] },
+      ]);
+      expect([...postingsCursor]).toEqual([
+        { docId: 0, positions: [1, 3, 4] },
+        { docId: 1, positions: [1] },
+      ]);
 
-      expect([...index.getPositions('cat', 0)]).toEqual([1, 3, 4]);
+      expect([...index.getPositions('cat', toDocId(0))]).toEqual([1, 3, 4]);
     });
 
     test('should keep positions within a document 1-based and strictly ascending', () => {
       const index = buildIndex([['a.txt', 'cat dog cat bird cat']]);
-      const positions = index.getPositions('cat', 0).toArray();
+      const positions = index.getPositions('cat', toDocId(0)).toArray();
 
       expect(positions).toEqual([1, 3, 5]);
       expect(Math.min(...positions)).toBeGreaterThanOrEqual(1);
-      positions.slice(1).forEach((p, i) => expect(p).toBeGreaterThan(positions[i] as number));
+      positions.slice(1).forEach((p, i) => expect(p).toBeGreaterThan(positions[i]!));
     });
 
     test('should keep original positions when stop-words leave gaps', () => {
@@ -364,9 +416,9 @@ describe('Data InvertedIndex', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', tokens);
 
-      expect(index.getPositions('fox', 0).toArray()).toEqual([1]);
-      expect(index.getPositions('hound', 0).toArray()).toEqual([4]);
-      expect(index.getPositions('jumps', 0).toArray()).toEqual([5]);
+      expect(index.getPositions('fox', toDocId(0)).toArray()).toEqual([1]);
+      expect(index.getPositions('hound', toDocId(0)).toArray()).toEqual([4]);
+      expect(index.getPositions('jumps', toDocId(0)).toArray()).toEqual([5]);
     });
 
     test('should list postings ordered by DocId ascending', () => {
@@ -430,7 +482,7 @@ describe('Data InvertedIndex', () => {
         ['d2.txt', 'dog'],
       ]);
 
-      expect(index.hasTerm('dog')).toBe(true);
+      expect(index.getDocumentFrequency('dog')).toBe(1);
       expect(index.getPostings('dog').toArray()).toEqual([{ docId: 2, positions: [1] }]);
     });
 
@@ -440,9 +492,6 @@ describe('Data InvertedIndex', () => {
       { term: 'dog', docId: 1, expected: [] },
       { term: 'fish', docId: 0, expected: [] },
       { term: 'cat', docId: 42, expected: [] },
-      { term: 'cat', docId: -1, expected: [] },
-      { term: 'cat', docId: 1.5, expected: [] },
-      { term: 'cat', docId: Number.NaN, expected: [] },
     ])(
       'should return $expected from getPositions("$term", $docId)',
       ({ term, docId, expected }) => {
@@ -451,7 +500,7 @@ describe('Data InvertedIndex', () => {
           ['d1.txt', 'cat bird'],
         ]);
 
-        expect(index.getPositions(term, docId).toArray()).toEqual(expected);
+        expect(index.getPositions(term, toDocId(docId)).toArray()).toEqual(expected);
       },
     );
 
@@ -470,9 +519,6 @@ describe('Data InvertedIndex', () => {
       { docId: 1, expected: [], tf: 0 },
       { docId: 4, expected: [], tf: 0 },
       { docId: 99, expected: [], tf: 0 },
-      { docId: -1, expected: [], tf: 0 },
-      { docId: 1.5, expected: [], tf: 0 },
-      { docId: Number.NaN, expected: [], tf: 0 },
     ])(
       'should look up positions $expected and tf=$tf across sparse postings for DocId $docId',
       ({ docId, expected, tf }) => {
@@ -487,8 +533,8 @@ describe('Data InvertedIndex', () => {
           ['d7.txt', 'dog bird cat'],
         ]);
 
-        expect(index.getPositions('cat', docId).toArray()).toEqual(expected);
-        expect(index.getTermFrequency('cat', docId)).toBe(tf);
+        expect(index.getPositions('cat', toDocId(docId)).toArray()).toEqual(expected);
+        expect(index.getTermFrequency('cat', toDocId(docId))).toBe(tf);
       },
     );
   });
@@ -498,68 +544,22 @@ describe('Data InvertedIndex', () => {
       const index = buildIndex(SAMPLE_DOCS);
       const cursors = [
         index.getPostings('fish'),
-        index.getPositions('fish', 0),
-        index.getPositions('cat', 99),
+        index.getPositions('fish', toDocId(0)),
+        index.getPositions('cat', toDocId(99)),
       ];
 
       for (const cursor of cursors) {
         expect(cursor.hasNext()).toBe(false);
-        expect(cursor.current()).toBeUndefined();
-        expect(cursor.next()).toBeUndefined();
-        expect(cursor.current()).toBeUndefined();
         expect(cursor.toArray()).toEqual([]);
         expect([...cursor]).toEqual([]);
-
-        cursor.reset();
-        expect(cursor.hasNext()).toBe(false);
-        expect(cursor.current()).toBeUndefined();
-        expect(cursor.next()).toBeUndefined();
       }
     });
 
-    test('should return undefined from current() before the first next() call', () => {
+    test('should support for..of, spread, and toArray() returning a fresh array', () => {
       const index = buildIndex(SAMPLE_DOCS);
-      const postingsCursor = index.getPostings('cat');
-      const positionsCursor = index.getPositions('cat', 0);
-
-      expect(postingsCursor.current()).toBeUndefined();
-      expect(postingsCursor.hasNext()).toBe(true);
-      expect(positionsCursor.current()).toBeUndefined();
-      expect(positionsCursor.hasNext()).toBe(true);
-    });
-
-    test('should advance sequentially, keep returning undefined after exhaustion, and restart on reset()', () => {
-      const index = buildIndex(SAMPLE_DOCS);
-      const cursor = index.getPostings('cat');
+      const cursor = index.getPositions('cat', toDocId(0));
 
       expect(cursor.hasNext()).toBe(true);
-      expect(cursor.next()).toEqual({ docId: 0, positions: [1, 3, 4] });
-      expect(cursor.current()).toEqual({ docId: 0, positions: [1, 3, 4] });
-
-      expect(cursor.hasNext()).toBe(true);
-      expect(cursor.next()).toEqual({ docId: 1, positions: [1] });
-      expect(cursor.current()).toEqual({ docId: 1, positions: [1] });
-
-      expect(cursor.hasNext()).toBe(false);
-      expect(cursor.next()).toBeUndefined();
-      expect(cursor.current()).toBeUndefined();
-      expect(cursor.next()).toBeUndefined();
-      expect(cursor.hasNext()).toBe(false);
-      expect(cursor.current()).toBeUndefined();
-
-      cursor.reset();
-
-      expect(cursor.current()).toBeUndefined();
-      expect(cursor.hasNext()).toBe(true);
-      expect(cursor.next()).toEqual({ docId: 0, positions: [1, 3, 4] });
-      expect(cursor.current()).toEqual({ docId: 0, positions: [1, 3, 4] });
-    });
-
-    test('should support for..of, spread, and toArray() without altering manual cursor position', () => {
-      const index = buildIndex(SAMPLE_DOCS);
-      const cursor = index.getPositions('cat', 0);
-
-      expect(cursor.next()).toBe(1);
 
       const collected: number[] = [];
       for (const position of cursor) {
@@ -571,29 +571,20 @@ describe('Data InvertedIndex', () => {
 
       const materialized = cursor.toArray();
       expect(materialized).toEqual([1, 3, 4]);
-      expect(cursor.current()).toBe(1);
 
       materialized.push(999);
       expect(cursor.toArray()).toEqual([1, 3, 4]);
     });
 
-    test('should isolate internal postings when mutating items yielded via next() or for..of', () => {
+    test('should freeze postings and their positions arrays yielded via for..of', () => {
       const index = buildIndex([['a.txt', 'cat dog cat']]);
       const cursor = index.getPostings('cat');
 
-      const first = cursor.next();
-      expect(first).toEqual({ docId: 0, positions: [1, 3] });
-      (first!.positions as number[]).push(99);
-      (first as Mutable<IPosting>).docId = 42;
-
       for (const posting of cursor) {
-        (posting.positions as number[]).push(77);
-        (posting as Mutable<IPosting>).docId = 13;
+        expect(posting).toEqual({ docId: 0, positions: [1, 3] });
+        expect(Object.isFrozen(posting)).toBe(true);
+        expect(Object.isFrozen(posting.positions)).toBe(true);
       }
-
-      cursor.reset();
-      expect(cursor.next()).toEqual({ docId: 0, positions: [1, 3] });
-      expect(index.getPostings('cat').toArray()).toEqual([{ docId: 0, positions: [1, 3] }]);
     });
   });
 
@@ -607,13 +598,10 @@ describe('Data InvertedIndex', () => {
       { term: 'bird', docId: 0, tf: 0 },
       { term: 'fish', docId: 0, tf: 0 },
       { term: 'cat', docId: 99, tf: 0 },
-      { term: 'cat', docId: -1, tf: 0 },
-      { term: 'cat', docId: 1.5, tf: 0 },
-      { term: 'cat', docId: Number.NaN, tf: 0 },
     ])('should return tf=$tf for "$term" in doc $docId', ({ term, docId, tf }) => {
       const index = buildIndex(SAMPLE_DOCS);
 
-      expect(index.getTermFrequency(term, docId)).toBe(tf);
+      expect(index.getTermFrequency(term, toDocId(docId))).toBe(tf);
     });
 
     test.each([
@@ -631,7 +619,13 @@ describe('Data InvertedIndex', () => {
       const index = buildIndex([['a.txt', 'cat cat cat cat cat']]);
 
       expect(index.getDocumentFrequency('cat')).toBe(1);
-      expect(index.getTermFrequency('cat', 0)).toBe(5);
+      expect(index.getTermFrequency('cat', toDocId(0))).toBe(5);
+    });
+
+    test('should pass assertIndexConsistent on a normal index', () => {
+      const index = buildIndex(SAMPLE_DOCS);
+
+      expect(() => assertIndexConsistent(index)).not.toThrow();
     });
 
     test('should keep tf equal to the number of stored positions and df equal to the number of postings', () => {
@@ -648,16 +642,12 @@ describe('Data InvertedIndex', () => {
 
     test('should have the sum of all document lengths equal to the sum of tf over all terms and documents', () => {
       const index = buildIndex(SAMPLE_DOCS);
+      const docIds = Array.from({ length: index.documentCount }, (_, i) => toDocId(i));
 
-      const lengthSum = index
-        .getAllDocIds()
-        .reduce((acc, docId) => acc + (index.getDocument(docId)?.length ?? 0), 0);
+      const lengthSum = docIds.reduce((acc, docId) => acc + (index.getDocument(docId)?.length ?? 0), 0);
       const tfSum = SAMPLE_TERMS.reduce(
         (acc, term) =>
-          acc +
-          index
-            .getAllDocIds()
-            .reduce((inner, docId) => inner + index.getTermFrequency(term, docId), 0),
+          acc + docIds.reduce((inner, docId) => inner + index.getTermFrequency(term, docId), 0),
         0,
       );
 
@@ -666,11 +656,11 @@ describe('Data InvertedIndex', () => {
   });
 
   describe('dictionary', () => {
-    test.each([
-      { name: 'no documents', docs: [] as DocSpec[], expected: 0 },
+    test.each<{ name: string; docs: readonly DocSpec[]; expected: number }>([
+      { name: 'no documents', docs: [], expected: 0 },
       {
         name: 'one document with a repeated term',
-        docs: [['a.txt', 'cat cat cat']] as DocSpec[],
+        docs: [['a.txt', 'cat cat cat']],
         expected: 1,
       },
       {
@@ -678,7 +668,7 @@ describe('Data InvertedIndex', () => {
         docs: [
           ['a.txt', 'cat dog'],
           ['b.txt', 'dog cat'],
-        ] as DocSpec[],
+        ],
         expected: 2,
       },
       {
@@ -686,7 +676,7 @@ describe('Data InvertedIndex', () => {
         docs: [
           ['a.txt', 'cat dog'],
           ['b.txt', 'bird fish'],
-        ] as DocSpec[],
+        ],
         expected: 4,
       },
       {
@@ -694,20 +684,17 @@ describe('Data InvertedIndex', () => {
         docs: [
           ['a.txt', 'cat dog'],
           ['b.txt', 'dog bird'],
-        ] as DocSpec[],
+        ],
         expected: 3,
       },
     ])('should report termCount=$expected for $name', ({ docs, expected }) => {
       expect(buildIndex(docs).termCount).toBe(expected);
     });
 
-    test('should return true from hasTerm for indexed terms and false for others', () => {
+    test('should expose indexed terms through terms()', () => {
       const index = buildIndex(SAMPLE_DOCS);
 
-      expect(index.hasTerm('cat')).toBe(true);
-      expect(index.hasTerm('bird')).toBe(true);
-      expect(index.hasTerm('fish')).toBe(false);
-      expect(index.hasTerm('')).toBe(false);
+      expect(new Set(index.terms())).toStrictEqual(new Set(['cat', 'dog', 'bird']));
     });
 
     test('should store terms verbatim without case folding (normalization is the Text Analyzer job)', () => {
@@ -718,21 +705,20 @@ describe('Data InvertedIndex', () => {
       ]);
 
       expect(index.termCount).toBe(2);
-      expect(index.getPositions('Cat', 0).toArray()).toEqual([1]);
-      expect(index.getPositions('cat', 0).toArray()).toEqual([2]);
+      expect(index.getPositions('Cat', toDocId(0)).toArray()).toEqual([1]);
+      expect(index.getPositions('cat', toDocId(0)).toArray()).toEqual([2]);
     });
 
     test.each(['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'])(
       'should handle the term "%s" that collides with an Object.prototype member',
       (term) => {
         const fresh = new InvertedIndex();
-        expect(fresh.hasTerm(term)).toBe(false);
+        expect(fresh.getDocumentFrequency(term)).toBe(0);
         expect(fresh.getPostings(term).toArray()).toEqual([]);
 
         const index = new InvertedIndex();
         index.addDocument('a.txt', [{ term, position: 1 }]);
 
-        expect(index.hasTerm(term)).toBe(true);
         expect(index.termCount).toBe(1);
         expect(index.getPostings(term).toArray()).toEqual([{ docId: 0, positions: [1] }]);
         expect(index.getDocumentFrequency(term)).toBe(1);
@@ -749,28 +735,23 @@ describe('Data InvertedIndex', () => {
       tokens.splice(0, tokens.length);
       tokens.push({ term: 'bird', position: 1 });
 
-      expect(index.hasTerm('bird')).toBe(false);
+      expect(index.getDocumentFrequency('bird')).toBe(0);
       expect(index.getPositions('cat', id).toArray()).toEqual([1]);
       expect(index.getDocument(id)?.length).toBe(2);
     });
   });
 
   describe('output isolation', () => {
-    test('should not alter the internal index when mutating postings materialized from getPostings()', () => {
+    test('should return a fresh frozen-item array from getPostings().toArray()', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat dog'));
 
       const postings = index.getPostings('cat').toArray();
-      postings.push({ docId: 99, positions: [100] });
-      if (postings[0]) {
-        (postings[0].positions as number[]).push(999);
-        (postings[0] as Mutable<IPosting>).docId = 42;
-      }
+      expect(postings).toHaveLength(1);
+      expect(Object.isFrozen(postings[0])).toBe(true);
+      expect(Object.isFrozen(postings[0]!.positions)).toBe(true);
 
-      const yielded = index.getPostings('cat').next();
-      if (yielded) {
-        (yielded.positions as number[]).push(888);
-      }
+      postings.push({ docId: toDocId(99), positions: [100] });
 
       const freshPostings = index.getPostings('cat').toArray();
       expect(freshPostings).toHaveLength(1);
@@ -782,42 +763,23 @@ describe('Data InvertedIndex', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat dog cat'));
 
-      const positions = index.getPositions('cat', 0).toArray();
+      const positions = index.getPositions('cat', toDocId(0)).toArray();
       positions.push(999);
       positions[0] = -1;
 
-      const freshPositions = index.getPositions('cat', 0).toArray();
+      const freshPositions = index.getPositions('cat', toDocId(0)).toArray();
       expect(freshPositions).toEqual([1, 3]);
     });
 
-    test('should not alter the internal index when mutating the object returned by getDocument()', () => {
+    test('should return a frozen document record from getDocument()', () => {
       const index = new InvertedIndex();
       index.addDocument('a.txt', toTokens('cat dog'));
 
-      const doc = index.getDocument(0);
+      const doc = index.getDocument(toDocId(0));
       expect(doc).toBeDefined();
-
-      if (doc) {
-        (doc as Mutable<IDocumentInfo>).length = 999;
-        (doc as Mutable<IDocumentInfo>).source = 'hacked.txt';
-      }
-
-      const freshDoc = index.getDocument(0);
-      expect(freshDoc?.length).toBe(2);
-      expect(freshDoc?.source).toBe('a.txt');
-    });
-
-    test('should not alter the internal index when mutating the array returned by getAllDocIds()', () => {
-      const index = new InvertedIndex();
-      index.addDocument('a.txt', toTokens('cat'));
-      index.addDocument('b.txt', toTokens('dog'));
-
-      const ids = index.getAllDocIds();
-      ids.push(99);
-      ids.pop();
-
-      const freshIds = index.getAllDocIds();
-      expect(freshIds).toEqual([0, 1]);
+      expect(Object.isFrozen(doc)).toBe(true);
+      expect(doc?.length).toBe(2);
+      expect(doc?.source).toBe('a.txt');
     });
 
     test('should keep previously materialized postings snapshot intact after subsequent addDocument() calls', () => {
@@ -871,12 +833,12 @@ describe('Data InvertedIndex', () => {
 
     test('should keep documentCount, DocIds and average length consistent', () => {
       const index = buildLargeIndex();
-      const totalLength = index
-        .getAllDocIds()
-        .reduce((acc, id) => acc + (index.getDocument(id)?.length ?? 0), 0);
+      const totalLength = Array.from({ length: index.documentCount }, (_, i) => toDocId(i)).reduce(
+        (acc, id) => acc + (index.getDocument(id)?.length ?? 0),
+        0,
+      );
 
       expect(index.documentCount).toBe(DOC_COUNT);
-      expect(index.getAllDocIds()).toEqual(Array.from({ length: DOC_COUNT }, (_, i) => i));
       expect(index.averageDocumentLength).toBeCloseTo(totalLength / DOC_COUNT, 10);
     });
   });

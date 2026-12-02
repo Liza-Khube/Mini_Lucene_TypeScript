@@ -1,4 +1,4 @@
-import type { DocId, IDocumentInfo } from './types.js';
+import { toDocId, type DocId, type IDocumentInfo } from './types.js';
 
 export class DocumentTable {
   private readonly documents: IDocumentInfo[] = [];
@@ -10,20 +10,16 @@ export class DocumentTable {
   }
 
   add(source: string, length: number): DocId {
-    const docId: DocId = this.documents.length;
+    const docId = toDocId(this.documents.length);
     this.sources.add(source);
-    this.documents.push({ docId, source, length });
+    this.documents.push(Object.freeze({ docId, source, length }));
     this.totalTokens += length;
 
     return docId;
   }
 
   get(docId: DocId): IDocumentInfo | undefined {
-    if (!Number.isInteger(docId) || docId < 0 || docId >= this.documents.length) {
-      return undefined;
-    }
-    const doc = this.documents[docId];
-    return doc === undefined ? undefined : { ...doc };
+    return this.documents[docId];
   }
 
   get count(): number {
@@ -32,9 +28,5 @@ export class DocumentTable {
 
   get averageLength(): number {
     return this.documents.length === 0 ? 0 : this.totalTokens / this.documents.length;
-  }
-
-  getAllDocIds(): DocId[] {
-    return Array.from({ length: this.documents.length }, (_, i) => i);
   }
 }

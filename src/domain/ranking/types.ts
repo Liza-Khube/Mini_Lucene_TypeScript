@@ -11,6 +11,7 @@ export interface IScoringIndex {
 export interface IScoredDocument {
   readonly docId: DocId;
   readonly score: number;
+  readonly document: IDocumentInfo;
 }
 
 export interface IBm25Options {

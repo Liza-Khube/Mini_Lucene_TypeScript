@@ -4,7 +4,19 @@ import {
   ParseError,
   parseQuery,
 } from '../../../../src/domain/query-parser/public-api.js';
-import { and, nest, not, or, phrase, term } from './fixtures.js';
+import { EMPTY, and, nest, not, or, parsed, phrase, term } from './fixtures.js';
+
+function expectParseError(query: string, expectedMessage: string): void {
+  let caught: unknown;
+  try {
+    parseQuery(query);
+  } catch (error: unknown) {
+    caught = error;
+  }
+
+  expect(caught).toBeInstanceOf(ParseError);
+  expect(caught).toMatchObject({ message: expectedMessage });
+}
 
 describe('Domain QueryParser', () => {
   describe(parseQuery.name, () => {
@@ -22,9 +34,9 @@ describe('Domain QueryParser', () => {
         ['emoji', '🐱'],
         ['non-latin letters', 'кіт'],
       ])(
-        'should return null (not an error) for %s (%j) because it contains no tokens',
+        'should return empty outcome (not an error) for %s (%j) because it contains no tokens',
         (_description, query) => {
-          expect(parseQuery(query)).toBeNull();
+          expect(parseQuery(query)).toStrictEqual(EMPTY);
         },
       );
     });
@@ -39,25 +51,43 @@ describe('Domain QueryParser', () => {
         { query: 'cat2', expected: 'cat2' },
         { query: '2024', expected: '2024' },
         { query: 'c4t', expected: 'c4t' },
+        { query: 'zebra9', expected: 'zebra9' },
+        { query: 'AZ09', expected: 'az09' },
+        { query: '\u212Aelvin', expected: 'kelvin' },
       ])('should parse $query into a term node with value "$expected"', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(term(expected));
+        expect(parseQuery(query)).toStrictEqual(parsed(term(expected)));
       });
 
       test.each([
-        { query: 'cat-dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat,dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat.dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat_dog', expected: and(term('cat'), term('dog')) },
-        { query: 'cat/dog', expected: and(term('cat'), term('dog')) },
-        { query: "don't", expected: and(term('don'), term('t')) },
+        { query: '\u0130stanbul', expected: phrase('i', 'stanbul') },
+        { query: 'e-mail', expected: phrase('e', 'mail') },
+        { query: 'rock-OR-roll', expected: phrase('rock', 'or', 'roll') },
+        { query: 'NOT-cat', expected: phrase('not', 'cat') },
+        { query: 'a`b', expected: phrase('a', 'b') },
+        { query: 'a{b', expected: phrase('a', 'b') },
+        { query: 'a@b', expected: phrase('a', 'b') },
+        { query: 'a[b', expected: phrase('a', 'b') },
+        { query: 'a/b', expected: phrase('a', 'b') },
+        { query: 'a:b', expected: phrase('a', 'b') },
+      ])('should tokenize $query like documents into $expected', ({ query, expected }) => {
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
+      });
+
+      test.each([
+        { query: 'cat-dog', expected: phrase('cat', 'dog') },
+        { query: 'cat,dog', expected: phrase('cat', 'dog') },
+        { query: 'cat.dog', expected: phrase('cat', 'dog') },
+        { query: 'cat_dog', expected: phrase('cat', 'dog') },
+        { query: 'cat/dog', expected: phrase('cat', 'dog') },
+        { query: "don't", expected: phrase('don', 't') },
         { query: 'café', expected: term('caf') },
-        { query: 'naïve', expected: and(term('na'), term('ve')) },
+        { query: 'naïve', expected: phrase('na', 've') },
         { query: '🐱 cat', expected: term('cat') },
         { query: 'кіт cat', expected: term('cat') },
       ])(
-        'should treat every character outside a-z0-9 as a separator in $query',
+        'should tokenize punctuation-joined characters in $query into a phrase or term like documents',
         ({ query, expected }) => {
-          expect(parseQuery(query)).toStrictEqual(expected);
+          expect(parseQuery(query)).toStrictEqual(parsed(expected));
         },
       );
 
@@ -66,13 +96,13 @@ describe('Domain QueryParser', () => {
         { query: 'running', expected: 'running' },
         { query: 'People', expected: 'people' },
       ])('should not stem the term $query', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(term(expected));
+        expect(parseQuery(query)).toStrictEqual(parsed(term(expected)));
       });
 
       test.each(['the', 'THE', 'a', 'is', 'with'])(
         'should keep the stop-word %j as a regular term',
         (query) => {
-          expect(parseQuery(query)).toStrictEqual(term(query.toLowerCase()));
+          expect(parseQuery(query)).toStrictEqual(parsed(term(query.toLowerCase())));
         },
       );
     });
@@ -91,7 +121,7 @@ describe('Domain QueryParser', () => {
       ])(
         'should treat $query as an ordinary term "$expected" because operators are uppercase only',
         ({ query, expected }) => {
-          expect(parseQuery(query)).toStrictEqual(term(expected));
+          expect(parseQuery(query)).toStrictEqual(parsed(term(expected)));
         },
       );
 
@@ -103,7 +133,7 @@ describe('Domain QueryParser', () => {
       ])(
         'should parse lowercase / mixed-case operators in $query as plain terms joined by implicit AND',
         ({ query, expected }) => {
-          expect(parseQuery(query)).toStrictEqual(expected);
+          expect(parseQuery(query)).toStrictEqual(parsed(expected));
         },
       );
 
@@ -119,7 +149,7 @@ describe('Domain QueryParser', () => {
         { query: 'OR2', expected: 'or2' },
         { query: 'NOT3', expected: 'not3' },
       ])('should not mistake the word $query for an operator', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(term(expected));
+        expect(parseQuery(query)).toStrictEqual(parsed(term(expected)));
       });
 
       test.each([
@@ -137,7 +167,7 @@ describe('Domain QueryParser', () => {
       ])(
         'should parse the uppercase operator query $query into the expected AST',
         ({ query, expected }) => {
-          expect(parseQuery(query)).toStrictEqual(expected);
+          expect(parseQuery(query)).toStrictEqual(parsed(expected));
         },
       );
     });
@@ -175,7 +205,7 @@ describe('Domain QueryParser', () => {
           expected: and(and(phrase('brown', 'pillow'), phrase('red', 'cat')), term('dog')),
         },
       ])('should join adjacent operands of $query with AND', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(expected);
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
       });
 
       test.each([
@@ -198,7 +228,7 @@ describe('Domain QueryParser', () => {
       ])(
         'should mix implicit and explicit AND in $query with left associativity',
         ({ query, expected }) => {
-          expect(parseQuery(query)).toStrictEqual(expected);
+          expect(parseQuery(query)).toStrictEqual(parsed(expected));
         },
       );
 
@@ -208,12 +238,12 @@ describe('Domain QueryParser', () => {
       ])(
         'should give implicit AND the same precedence as explicit AND in $query',
         ({ query, expected }) => {
-          expect(parseQuery(query)).toStrictEqual(expected);
+          expect(parseQuery(query)).toStrictEqual(parsed(expected));
         },
       );
 
       test('should apply NOT only to the operand directly after it, not to the following implicit AND operand', () => {
-        expect(parseQuery('NOT cat dog')).toStrictEqual(and(not(term('cat')), term('dog')));
+        expect(parseQuery('NOT cat dog')).toStrictEqual(parsed(and(not(term('cat')), term('dog'))));
       });
     });
 
@@ -230,7 +260,7 @@ describe('Domain QueryParser', () => {
           expected: or(or(term('cat'), and(term('dog'), term('bird'))), term('fish')),
         },
       ])('should apply the precedence NOT > AND > OR in $query', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(expected);
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
       });
 
       test.each([
@@ -240,7 +270,7 @@ describe('Domain QueryParser', () => {
         },
         { query: 'cat OR dog OR bird', expected: or(or(term('cat'), term('dog')), term('bird')) },
       ])('should group repeated operators in $query from the left', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(expected);
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
       });
 
       test.each([
@@ -263,7 +293,7 @@ describe('Domain QueryParser', () => {
           expected: and(term('cat'), and(term('dog'), term('bird'))),
         },
       ])('should let parentheses override the default order in $query', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(expected);
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
       });
     });
 
@@ -271,33 +301,39 @@ describe('Domain QueryParser', () => {
       test.each(['(cat)', '((cat))', '((((cat))))', '( ( cat ) )'])(
         'should unwrap redundant parentheses in %j so the result equals the plain term',
         (query) => {
-          expect(parseQuery(query)).toStrictEqual(term('cat'));
+          expect(parseQuery(query)).toStrictEqual(parsed(term('cat')));
         },
       );
 
       test('should keep redundant parentheses around a sub-expression transparent', () => {
-        expect(parseQuery('cat AND ((dog))')).toStrictEqual(and(term('cat'), term('dog')));
+        expect(parseQuery('cat AND ((dog))')).toStrictEqual(parsed(and(term('cat'), term('dog'))));
       });
 
       test(`should accept parentheses nested exactly ${MAX_NESTING_DEPTH} levels deep`, () => {
-        expect(parseQuery(nest(MAX_NESTING_DEPTH, 'cat'))).toStrictEqual(term('cat'));
+        expect(parseQuery(nest(MAX_NESTING_DEPTH, 'cat'))).toStrictEqual(parsed(term('cat')));
       });
 
       test(`should accept a boolean expression nested exactly ${MAX_NESTING_DEPTH} levels deep`, () => {
         expect(parseQuery(nest(MAX_NESTING_DEPTH, 'cat OR dog'))).toStrictEqual(
-          or(term('cat'), term('dog')),
+          parsed(or(term('cat'), term('dog'))),
         );
       });
 
       test.each([MAX_NESTING_DEPTH + 1, 1_000, 100_000])(
         'should throw ParseError (not a stack overflow) for parentheses nested %i levels deep',
         (depth) => {
-          expect(() => parseQuery(nest(depth, 'cat'))).toThrow(ParseError);
+          expectParseError(
+            nest(depth, 'cat'),
+            `Parentheses nesting depth exceeds maximum of ${MAX_NESTING_DEPTH}`,
+          );
         },
       );
 
       test('should throw ParseError (not a stack overflow) for 100000 unclosed opening parentheses', () => {
-        expect(() => parseQuery('('.repeat(100_000))).toThrow(ParseError);
+        expectParseError(
+          '('.repeat(100_000),
+          `Parentheses nesting depth exceeds maximum of ${MAX_NESTING_DEPTH}`,
+        );
       });
 
       test('should not count sequential (non-nested) groups towards the depth limit', () => {
@@ -305,7 +341,7 @@ describe('Domain QueryParser', () => {
         const query = Array.from({ length: count }, () => '(cat)').join(' AND ');
 
         expect(() => parseQuery(query)).not.toThrow();
-        expect(parseQuery(query)?.type).toBe('and');
+        expect(parseQuery(query)).toMatchObject({ kind: 'query', ast: { type: 'and' } });
       });
     });
 
@@ -318,11 +354,13 @@ describe('Domain QueryParser', () => {
         { query: '"cat"', terms: ['cat'] },
         { query: '"one two three four five"', terms: ['one', 'two', 'three', 'four', 'five'] },
       ])('should parse $query into a phrase node with the terms $terms', ({ query, terms }) => {
-        expect(parseQuery(query)).toStrictEqual(phrase(...terms));
+        expect(parseQuery(query)).toStrictEqual(parsed(phrase(...terms)));
       });
 
       test('should keep stop-words inside a phrase so the executor can account for their positions', () => {
-        expect(parseQuery('"the brown pillow"')).toStrictEqual(phrase('the', 'brown', 'pillow'));
+        expect(parseQuery('"the brown pillow"')).toStrictEqual(
+          parsed(phrase('the', 'brown', 'pillow')),
+        );
       });
 
       test.each([
@@ -333,7 +371,7 @@ describe('Domain QueryParser', () => {
       ])(
         'should treat operators and parentheses inside quotes in $query as plain separators / words',
         ({ query, terms }) => {
-          expect(parseQuery(query)).toStrictEqual(phrase(...terms));
+          expect(parseQuery(query)).toStrictEqual(parsed(phrase(...terms)));
         },
       );
 
@@ -355,60 +393,60 @@ describe('Domain QueryParser', () => {
         },
         { query: '("brown pillow")', expected: phrase('brown', 'pillow') },
       ])('should combine a phrase with other operators in $query', ({ query, expected }) => {
-        expect(parseQuery(query)).toStrictEqual(expected);
+        expect(parseQuery(query)).toStrictEqual(parsed(expected));
       });
     });
 
     describe('syntax errors', () => {
       test.each([
-        'AND',
-        'OR',
-        'NOT',
-        'cat AND',
-        'cat OR',
-        'cat NOT',
-        'AND cat',
-        'OR cat',
-        'cat AND NOT',
-        '(cat AND)',
-        '(AND cat)',
-        '(NOT)',
-      ])('should throw ParseError for the operator without an operand in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        { query: 'AND', message: 'Unexpected token "AND": expected operand' },
+        { query: 'OR', message: 'Unexpected token "OR": expected operand' },
+        { query: 'NOT', message: 'Unexpected end of query' },
+        { query: 'cat AND', message: 'Unexpected end of query' },
+        { query: 'cat OR', message: 'Unexpected end of query' },
+        { query: 'cat NOT', message: 'Unexpected end of query' },
+        { query: 'AND cat', message: 'Unexpected token "AND": expected operand' },
+        { query: 'OR cat', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat AND NOT', message: 'Unexpected end of query' },
+        { query: '(cat AND)', message: 'Unexpected token ")": expected operand' },
+        { query: '(AND cat)', message: 'Unexpected token "AND": expected operand' },
+        { query: '(NOT)', message: 'Unexpected token ")": expected operand' },
+      ])('should throw ParseError for the operator without an operand in $query', ({ query, message }) => {
+        expectParseError(query, message);
       });
 
       test.each([
-        'AND OR NOT',
-        'cat AND OR dog',
-        'cat AND AND dog',
-        'cat OR OR dog',
-        'cat OR AND dog',
-        'NOT AND cat',
-        'NOT OR cat',
-        'cat AND NOT AND dog',
-      ])('should throw ParseError for the consecutive operators in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        { query: 'AND OR NOT', message: 'Unexpected token "AND": expected operand' },
+        { query: 'cat AND OR dog', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat AND AND dog', message: 'Unexpected token "AND": expected operand' },
+        { query: 'cat OR OR dog', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat OR AND dog', message: 'Unexpected token "AND": expected operand' },
+        { query: 'NOT AND cat', message: 'Unexpected token "AND": expected operand' },
+        { query: 'NOT OR cat', message: 'Unexpected token "OR": expected operand' },
+        { query: 'cat AND NOT AND dog', message: 'Unexpected token "AND": expected operand' },
+      ])('should throw ParseError for the consecutive operators in $query', ({ query, message }) => {
+        expectParseError(query, message);
       });
 
       test.each([
-        '(cat',
-        'cat)',
-        '((cat)',
-        '(cat))',
-        '(',
-        ')',
-        ')cat(',
-        '(cat))(dog',
-        'cat AND (dog OR bird',
-        'cat AND dog) OR bird',
-      ])('should throw ParseError for the unbalanced parentheses in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        { query: '(cat', message: 'Unclosed "(" in query: expected ")"' },
+        { query: 'cat)', message: 'Unexpected token ")"' },
+        { query: '((cat)', message: 'Unclosed "(" in query: expected ")"' },
+        { query: '(cat))', message: 'Unexpected token ")"' },
+        { query: '(', message: 'Unexpected end of query' },
+        { query: ')', message: 'Unexpected token ")": expected operand' },
+        { query: ')cat(', message: 'Unexpected token ")": expected operand' },
+        { query: '(cat))(dog', message: 'Unexpected token ")"' },
+        { query: 'cat AND (dog OR bird', message: 'Unclosed "(" in query: expected ")"' },
+        { query: 'cat AND dog) OR bird', message: 'Unexpected token ")"' },
+      ])('should throw ParseError for the unbalanced parentheses in $query', ({ query, message }) => {
+        expectParseError(query, message);
       });
 
       test.each(['()', '( )', '(())', 'cat AND ()', '() AND cat', 'NOT ()', 'cat ()'])(
         'should throw ParseError for the empty group in %j',
         (query) => {
-          expect(() => parseQuery(query)).toThrow(ParseError);
+          expectParseError(query, 'Empty parenthesized group "()" is not allowed');
         },
       );
 
@@ -422,13 +460,13 @@ describe('Domain QueryParser', () => {
         '"a" "b" "c',
         'cat AND "dog',
       ])('should throw ParseError for the unbalanced quotes in %j', (query) => {
-        expect(() => parseQuery(query)).toThrow(ParseError);
+        expectParseError(query, 'Unclosed quote in phrase query');
       });
 
       test.each(['""', '"   "', '"!!!"', '"" cat', 'cat AND ""', '"кіт"'])(
         'should throw ParseError for the phrase without any tokens in %j',
         (query) => {
-          expect(() => parseQuery(query)).toThrow(ParseError);
+          expectParseError(query, 'Phrase query must contain at least one term');
         },
       );
     });
@@ -437,7 +475,7 @@ describe('Domain QueryParser', () => {
       test.each(['catt~', 'cat AND dog~', '~'])(
         'should throw ParseError for %j because ~ is not supported in MVP',
         (query) => {
-          expect(() => parseQuery(query)).toThrow(ParseError);
+          expectParseError(query, 'Fuzzy search operator "~" is not supported in MVP');
         },
       );
     });

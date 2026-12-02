@@ -1,8 +1,13 @@
 import { describe, expect, test, vi } from 'vitest';
 
+import {
+  toDocId,
+  type ICursor,
+  type IPosting,
+} from '../../../../src/data/inverted-index/public-api.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
 import { MAX_NESTING_DEPTH } from '../../../../src/domain/query-parser/public-api.js';
-import { QueryExecutor } from '../../../../src/domain/query-executor/public-api.js';
+import { QueryExecutor, type IQueryIndex } from '../../../../src/domain/query-executor/public-api.js';
 import {
   STOP_WORD_SLOT,
   and,
@@ -59,8 +64,8 @@ describe('Domain QueryExecutor', () => {
       test('should return a new Set on every call so callers cannot corrupt later results', () => {
         const executor = new QueryExecutor(index);
         const first = executor.execute(term('cat'));
-        first.add(99);
-        first.delete(0);
+        first.add(toDocId(99));
+        first.delete(toDocId(0));
 
         expect(run(term('cat'), index)).toStrictEqual(CAT);
       });
@@ -316,6 +321,18 @@ describe('Domain QueryExecutor', () => {
         expect(getPostings).toHaveBeenCalledWith('cat');
       });
 
+      test('should match a three-term phrase when its rarest term is the last one', () => {
+        const rarestLastIndex = buildIndex(['red green blue', 'red green', 'red']);
+
+        expect(run(phrase('red', 'green', 'blue'), rarestLastIndex)).toStrictEqual([0]);
+      });
+
+      test('should match a three-term phrase when its rarest term is the first one', () => {
+        const rarestFirstIndex = buildIndex(['blue green red', 'green red', 'red']);
+
+        expect(run(phrase('blue', 'green', 'red'), rarestFirstIndex)).toStrictEqual([0]);
+      });
+
       test('should match accurately when the rarest term is in the middle of the phrase', () => {
         const rarestMidIndex = buildIndex([
           'alpha beta gamma',
@@ -427,6 +444,35 @@ describe('Domain QueryExecutor', () => {
 
       test('should return an empty result (not an error) for a query that matches nothing', () => {
         expect(run(and(term('cat'), not(term('cat'))), index)).toStrictEqual([]);
+      });
+
+      test.each([
+        { name: 'decreasing DocIds', docIds: [2, 1] },
+        { name: 'duplicate DocIds', docIds: [1, 1] },
+      ])('should throw when index returns postings with $name', ({ docIds }) => {
+        const postings: IPosting[] = docIds.map((id) => ({ docId: toDocId(id), positions: [1] }));
+        const cursor: ICursor<IPosting> = {
+          hasNext: () => postings.length > 0,
+          toArray: () => [...postings],
+          *[Symbol.iterator]() {
+            yield* postings;
+          },
+        };
+        const brokenIndex: IQueryIndex = {
+          documentCount: 3,
+          getPostings: (value) =>
+            value === 'cat'
+              ? cursor
+              : {
+                  hasNext: () => false,
+                  toArray: () => [],
+                  *[Symbol.iterator]() {},
+                },
+        };
+
+        expect(() => new QueryExecutor(brokenIndex).execute(term('cat'))).toThrow(
+          /not strictly increasing/,
+        );
       });
     });
   });

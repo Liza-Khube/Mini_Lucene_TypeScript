@@ -18,6 +18,14 @@ export class PostingList {
     }
   }
 
+  freezeLast(): void {
+    const lastPosting = this.postings[this.postings.length - 1];
+    if (lastPosting !== undefined) {
+      Object.freeze(lastPosting.positions);
+      Object.freeze(lastPosting);
+    }
+  }
+
   getPositions(docId: DocId): ICursor<number> {
     const posting = this.findPosting(docId);
     return posting === undefined
@@ -34,25 +42,15 @@ export class PostingList {
   }
 
   values(): ICursor<IPosting> {
-    return new ReadonlyArrayCursor<IPosting>(this.postings, (posting) => ({
-      docId: posting.docId,
-      positions: [...posting.positions],
-    }));
+    return new ReadonlyArrayCursor<IPosting>(this.postings);
   }
 
   private findPosting(docId: DocId): IMutablePosting | undefined {
-    if (!Number.isInteger(docId) || docId < 0) {
-      return undefined;
-    }
-
     let low = 0;
     let high = this.postings.length - 1;
     while (low <= high) {
       const mid = (low + high) >>> 1;
-      const posting = this.postings[mid];
-      if (posting === undefined) {
-        return undefined;
-      }
+      const posting = this.postings[mid]!;
       if (posting.docId === docId) {
         return posting;
       }

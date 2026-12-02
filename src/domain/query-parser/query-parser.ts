@@ -1,6 +1,6 @@
 import { ParseError } from './error.js';
 import { tokenizeQuery, type QueryToken } from './query-lexer.js';
-import type { QueryNode } from './types.js';
+import type { ParsedQuery, QueryNode } from './types.js';
 
 export const MAX_NESTING_DEPTH = 50;
 
@@ -12,8 +12,9 @@ class RecursiveDescentParser {
 
   parse(): QueryNode {
     const expr = this.parseOrExpr();
-    if (this.pos < this.tokens.length) {
-      throw new ParseError(`Unexpected token "${this.describeToken(this.peek())}"`);
+    const extraToken = this.peek();
+    if (extraToken !== undefined) {
+      throw new ParseError(`Unexpected token "${this.describeToken(extraToken)}"`);
     }
     return expr;
   }
@@ -123,20 +124,15 @@ class RecursiveDescentParser {
     this.pos += 1;
   }
 
-  private describeToken(token: QueryToken | undefined): string {
-    if (token === undefined) return 'end of input';
-    if (token.type === 'TERM') return token.value;
-    if (token.type === 'PHRASE') return `"${token.terms.join(' ')}"`;
-    if (token.type === 'LPAREN') return '(';
-    if (token.type === 'RPAREN') return ')';
-    return token.type;
+  private describeToken(token: QueryToken): string {
+    return token.type === 'RPAREN' ? ')' : token.type;
   }
 }
 
-export function parseQuery(query: string): QueryNode | null {
+export function parseQuery(query: string): ParsedQuery {
   const tokens = tokenizeQuery(query);
   if (tokens.length === 0) {
-    return null;
+    return { kind: 'empty' };
   }
-  return new RecursiveDescentParser(tokens).parse();
+  return { kind: 'query', ast: new RecursiveDescentParser(tokens).parse() };
 }

@@ -16,8 +16,11 @@ export interface IIndexStats {
   readonly termCount: number;
 }
 
-export interface IIndexResult extends IIndexStats {
+export interface IIndexSummary extends IIndexStats {
   readonly durationMs: number;
+}
+
+export interface IIndexResult extends IIndexSummary {
   readonly skippedFiles: readonly ISkippedFile[];
 }
 
@@ -52,12 +55,13 @@ export interface ISearchOptions {
 export interface ISearchEngineOptions {
   readonly defaultTopK?: number;
   readonly bm25?: IBm25Options;
+  readonly clock?: () => number;
 }
 
 export interface ISearchEngine {
   readonly isIndexed: boolean;
   index(directoryPath: string): Promise<IIndexResult>;
-  indexDocuments(documents: readonly IDocumentInput[]): IIndexResult;
+  indexDocuments(documents: readonly IDocumentInput[]): IIndexSummary;
   search(query: string, options?: ISearchOptions): SearchResult;
   stats(): IIndexStats;
 }

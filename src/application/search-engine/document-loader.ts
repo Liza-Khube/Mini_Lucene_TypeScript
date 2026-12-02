@@ -36,7 +36,7 @@ interface ITraversalContext {
   readonly skipped: ISkippedEntry[];
 }
 
-export function compareCodePoints(a: string, b: string): number {
+export function compareUtf16CodeUnits(a: string, b: string): number {
   if (a < b) {
     return -1;
   }
@@ -270,15 +270,15 @@ export async function loadDocumentsFromDirectory(directoryPath: string): Promise
   while (context.stack.length > 0) {
     const current = context.stack.pop()!;
     const entries = await safeReadDir(directoryPath, current.fsPath);
-    entries.sort((a, b) => compareCodePoints(a.name, b.name));
+    entries.sort((a, b) => compareUtf16CodeUnits(a.name, b.name));
 
     for (const entry of entries) {
       await processEntry(entry, current.relativeSegments, current.fsPath, context);
     }
   }
 
-  context.discoveredFiles.sort((a, b) => compareCodePoints(a.sortKey, b.sortKey));
-  context.skipped.sort((a, b) => compareCodePoints(a.sortKey, b.sortKey));
+  context.discoveredFiles.sort((a, b) => compareUtf16CodeUnits(a.sortKey, b.sortKey));
+  context.skipped.sort((a, b) => compareUtf16CodeUnits(a.sortKey, b.sortKey));
 
   const documents: IDocumentInput[] = [];
   for (const file of context.discoveredFiles) {

@@ -1,6 +1,7 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, test, vi } from 'vitest';
 import type { ISearchEngine } from '../../../../src/application/search-engine/public-api.js';
+import { toDocId } from '../../../../src/data/inverted-index/public-api.js';
 import { CommandShell } from '../../../../src/presentation/cli/public-api.js';
 
 const EXPECTED_HELP_OUTPUT = [
@@ -27,7 +28,6 @@ function createMockEngine(overrides: Partial<ISearchEngine> = {}): ISearchEngine
       documentCount: 0,
       termCount: 0,
       durationMs: 0,
-      skippedFiles: [],
     })),
     search: vi.fn((query: string) => ({
       query,
@@ -288,14 +288,14 @@ describe('Presentation CommandShell', () => {
           hits: [
             {
               rank: 1,
-              docId: 0,
+              docId: toDocId(0),
               source: './docs/doc003.txt',
               score: 5.834,
               matches: [{ term: 'people', indexedTerm: 'peopl', positions: [12, 87, 140] }],
             },
             {
               rank: 2,
-              docId: 1,
+              docId: toDocId(1),
               source: './docs/doc056.txt',
               score: 4.12,
               matches: [{ term: 'people', indexedTerm: 'peopl', positions: [33] }],
@@ -325,7 +325,7 @@ describe('Presentation CommandShell', () => {
           hits: [
             {
               rank: 1,
-              docId: 0,
+              docId: toDocId(0),
               source: './docs/doc001.txt',
               score: 0,
               matches: [],

@@ -85,6 +85,19 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
     ])('should stem %s to %s', (input, expected) => {
       expect(stem(input)).toBe(expected);
     });
+
+    // Equivalent survivors in Porter rules (verified against voc.txt and synthetic bases):
+    // - ['fulness', '']: Step 2 fires only when measure(base) > 0, producing base+'ful'; Step 3 always strips 'ful' when measure(base) > 0.
+    // - Step 4 'ement' -> '': empty suffix has measure('') = 0 so it falls through to 'ment', leaving base+'e' (measure unchanged), and Step 5a always strips trailing 'e' when measure > 1.
+    test.each<Case>([
+      ['operational', 'oper'], // Step 2 ational->ate (operate -> Step 4 oper); without it: tional->tion -> operat
+      ['realization', 'realiz'], // Step 2 ization->ize (realize, m(real)=1 so Step 4 keeps it -> Step 5a realiz)
+      ['nationalism', 'nation'], // Step 2 alism->al (national -> Step 4 nation); without it: Step 4 ism -> national
+      ['talkativeness', 'talk'], // Step 2 iveness->ive (talkative -> Step 3 ative->''); without it: Step 3 ness -> Step 4 ive -> talkat
+      ['realizer', 'realiz'], // Step 2 izer->ize (realize, m(real)=1 -> Step 5a realiz); if replacement were '', gives 'real'
+    ])('rule-distinguishing stems: %s -> %s', (input, expected) => {
+      expect(stem(input)).toBe(expected);
+    });
   });
 
   describe('step 3: -icate, -ative, -alize, -iciti, -ical, -ful, -ness', () => {

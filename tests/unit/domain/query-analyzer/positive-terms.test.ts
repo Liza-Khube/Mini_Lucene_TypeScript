@@ -4,13 +4,32 @@ import {
   analyzeQuery,
   extractPositiveTerms,
   type ExecutableQueryNode,
+  type IPositiveTerm,
 } from '../../../../src/domain/query-analyzer/public-api.js';
 import { MAX_NESTING_DEPTH, parseQuery } from '../../../../src/domain/query-parser/public-api.js';
 
-const fromQuery = (query: string): string[] =>
-  extractPositiveTerms(analyzeQuery(parseQuery(query)));
+const fromQuery = (query: string): IPositiveTerm[] => {
+  const parsed = parseQuery(query);
+  if (parsed.kind === 'empty') {
+    return [];
+  }
+  const analyzed = analyzeQuery(parsed.ast);
+  if (analyzed.kind === 'stop-words-only') {
+    return [];
+  }
+  return extractPositiveTerms(analyzed.node);
+};
 
-const term = (value: string): ExecutableQueryNode => ({ type: 'term', value });
+const pos = (indexedTerm: string, surface = indexedTerm): IPositiveTerm => ({
+  indexedTerm,
+  surface,
+});
+
+const term = (value: string, surface = value): ExecutableQueryNode => ({
+  type: 'term',
+  value,
+  surface,
+});
 
 const not = (operand: ExecutableQueryNode): ExecutableQueryNode => ({
   type: 'not',
@@ -22,11 +41,7 @@ const nestNot = (depth: number, inner: ExecutableQueryNode): ExecutableQueryNode
 
 describe('Domain QueryAnalyzer', () => {
   describe(extractPositiveTerms.name, () => {
-    describe('empty and null inputs', () => {
-      test('should return [] when input AST is null', () => {
-        expect(extractPositiveTerms(null)).toStrictEqual([]);
-      });
-
+    describe('empty inputs', () => {
       test.each([
         { name: 'blank query', query: '' },
         { name: 'stop-word-only AND query', query: 'the AND of' },
@@ -42,14 +57,18 @@ describe('Domain QueryAnalyzer', () => {
 
     describe('terms and phrases', () => {
       test.each([
-        { name: 'single stemmed term', query: 'cats', expected: ['cat'] },
-        { name: 'simple phrase', query: '"brown pillows"', expected: ['brown', 'pillow'] },
+        { name: 'single stemmed term', query: 'cats', expected: [pos('cat', 'cats')] },
+        {
+          name: 'simple phrase',
+          query: '"brown pillows"',
+          expected: [pos('brown', 'brown'), pos('pillow', 'pillows')],
+        },
         {
           name: 'phrase with stop words',
           query: '"the brown of pillows in"',
-          expected: ['brown', 'pillow'],
+          expected: [pos('brown', 'brown'), pos('pillow', 'pillows')],
         },
-        { name: 'repeated term inside a phrase', query: '"cat cat"', expected: ['cat'] },
+        { name: 'repeated term inside a phrase', query: '"cat cat"', expected: [pos('cat')] },
       ])('should extract $expected for $name', ({ query, expected }) => {
         expect(fromQuery(query)).toStrictEqual(expected);
       });
@@ -57,23 +76,40 @@ describe('Domain QueryAnalyzer', () => {
 
     describe('boolean operators', () => {
       test.each([
-        { name: 'explicit AND', query: 'cats AND dogs', expected: ['cat', 'dog'] },
-        { name: 'implicit AND', query: 'cats dogs', expected: ['cat', 'dog'] },
-        { name: 'OR', query: 'cats OR dogs', expected: ['cat', 'dog'] },
+        {
+          name: 'explicit AND',
+          query: 'cats AND dogs',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
+        },
+        {
+          name: 'implicit AND',
+          query: 'cats dogs',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
+        },
+        {
+          name: 'OR',
+          query: 'cats OR dogs',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
+        },
         {
           name: 'combined parenthesized expression with phrase',
           query: '(cats OR "brown pillows") AND dogs',
-          expected: ['cat', 'brown', 'pillow', 'dog'],
+          expected: [
+            pos('cat', 'cats'),
+            pos('brown', 'brown'),
+            pos('pillow', 'pillows'),
+            pos('dog', 'dogs'),
+          ],
         },
         {
-          name: 'repeated term across boolean branches',
-          query: 'cats AND (cats OR dogs)',
-          expected: ['cat', 'dog'],
+          name: 'repeated term across boolean branches keeping first surface',
+          query: 'cats AND (cat OR dogs)',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
         },
         {
           name: 'term shared with a phrase',
-          query: 'cats AND "cats dogs"',
-          expected: ['cat', 'dog'],
+          query: 'cats AND "cat dogs"',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
         },
       ])('should extract unique terms in left-to-right order for $name', ({ query, expected }) => {
         expect(fromQuery(query)).toStrictEqual(expected);
@@ -84,18 +120,27 @@ describe('Domain QueryAnalyzer', () => {
       test.each([
         { query: 'NOT soup', expected: [] },
         { query: 'NOT "brown pillow"', expected: [] },
-        { query: 'people AND NOT soup', expected: ['peopl'] },
-        { query: 'NOT soup AND people', expected: ['peopl'] },
-        { query: 'cats OR NOT dogs', expected: ['cat'] },
-        { query: 'NOT NOT cats', expected: ['cat'] },
-        { query: 'NOT NOT "brown pillow"', expected: ['brown', 'pillow'] },
+        { query: 'people AND NOT soup', expected: [pos('peopl', 'people')] },
+        { query: 'NOT soup AND people', expected: [pos('peopl', 'people')] },
+        { query: 'cats OR NOT dogs', expected: [pos('cat', 'cats')] },
+        { query: 'NOT NOT cats', expected: [pos('cat', 'cats')] },
+        {
+          query: 'NOT NOT "brown pillow"',
+          expected: [pos('brown', 'brown'), pos('pillow', 'pillow')],
+        },
         { query: 'NOT NOT NOT cats', expected: [] },
         { query: 'NOT (cats OR dogs)', expected: [] },
         { query: 'NOT (cats AND dogs)', expected: [] },
-        { query: 'NOT (cats AND NOT dogs)', expected: ['dog'] },
-        { query: 'NOT (NOT cats OR NOT dogs)', expected: ['cat', 'dog'] },
-        { query: 'NOT cats OR cats', expected: ['cat'] },
-        { query: '(cats AND NOT dogs) OR dogs', expected: ['cat', 'dog'] },
+        { query: 'NOT (cats AND NOT dogs)', expected: [pos('dog', 'dogs')] },
+        {
+          query: 'NOT (NOT cats OR NOT dogs)',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
+        },
+        { query: 'NOT cats OR cat', expected: [pos('cat', 'cat')] },
+        {
+          query: '(cats AND NOT dogs) OR dogs',
+          expected: [pos('cat', 'cats'), pos('dog', 'dogs')],
+        },
       ])('should return $expected for "$query"', ({ query, expected }) => {
         expect(fromQuery(query)).toStrictEqual(expected);
       });
@@ -106,7 +151,7 @@ describe('Domain QueryAnalyzer', () => {
         'should track negation parity accurately when NOT is nested %i times',
         (depth) => {
           expect(extractPositiveTerms(nestNot(depth, term('cat')))).toStrictEqual(
-            depth % 2 === 0 ? ['cat'] : [],
+            depth % 2 === 0 ? [pos('cat')] : [],
           );
         },
       );
@@ -125,8 +170,8 @@ describe('Domain QueryAnalyzer', () => {
         const orTerms = extractPositiveTerms(leftDeepOr);
 
         expect(andTerms).toHaveLength(1_000);
-        expect(andTerms[0]).toBe('start');
-        expect(andTerms[999]).toBe('t998');
+        expect(andTerms[0]).toStrictEqual(pos('start'));
+        expect(andTerms[999]).toStrictEqual(pos('t998'));
         expect(orTerms).toStrictEqual(andTerms);
       });
 
@@ -144,17 +189,22 @@ describe('Domain QueryAnalyzer', () => {
         const orTerms = extractPositiveTerms(rightDeepOr);
 
         expect(andTerms).toHaveLength(1_000);
-        expect(andTerms[0]).toBe('t998');
-        expect(andTerms[999]).toBe('end');
+        expect(andTerms[0]).toStrictEqual(pos('t998'));
+        expect(andTerms[999]).toStrictEqual(pos('end'));
         expect(orTerms).toStrictEqual(andTerms);
       });
     });
 
     describe('contract and errors', () => {
       test('should be deterministic across repeated calls', () => {
-        const ast = analyzeQuery(parseQuery('(cats OR "brown pillows") AND NOT dogs'));
+        const parsed = parseQuery('(cats OR "brown pillows") AND NOT dogs');
+        if (parsed.kind === 'empty') throw new Error('Expected query');
+        const analyzed = analyzeQuery(parsed.ast);
+        if (analyzed.kind === 'stop-words-only') throw new Error('Expected query');
 
-        expect(extractPositiveTerms(ast)).toStrictEqual(extractPositiveTerms(ast));
+        expect(extractPositiveTerms(analyzed.node)).toStrictEqual(
+          extractPositiveTerms(analyzed.node),
+        );
       });
 
       test('should not mutate the input AST', () => {
@@ -163,23 +213,17 @@ describe('Domain QueryAnalyzer', () => {
           left: Object.freeze({
             type: 'phrase',
             terms: Object.freeze([
-              Object.freeze({ value: 'brown', offset: 0 }),
-              Object.freeze({ value: 'pillow', offset: 1 }),
+              Object.freeze({ value: 'brown', offset: 0, surface: 'brown' }),
+              Object.freeze({ value: 'pillow', offset: 1, surface: 'pillow' }),
             ]),
           }),
           right: Object.freeze({
             type: 'not',
-            operand: Object.freeze({ type: 'term', value: 'dog' }),
+            operand: Object.freeze({ type: 'term', value: 'dog', surface: 'dog' }),
           }),
         });
 
-        expect(extractPositiveTerms(frozenAst)).toStrictEqual(['brown', 'pillow']);
-      });
-
-      test('should throw Error for an unknown AST node type', () => {
-        const broken = { type: 'xor' } as unknown as ExecutableQueryNode;
-
-        expect(() => extractPositiveTerms(broken)).toThrow('Unknown query node type: "xor"');
+        expect(extractPositiveTerms(frozenAst)).toStrictEqual([pos('brown'), pos('pillow')]);
       });
     });
   });

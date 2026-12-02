@@ -12,11 +12,21 @@ describe('Domain QueryParser Error', () => {
       expect(error.message).toBe('unexpected token');
     });
 
-    test.each(['cat AND', '(cat', '"cat', 'AND OR NOT'])(
-      'should carry a non-empty human-readable message when thrown for %j',
-      (query) => {
-        expect(() => parseQuery(query)).toThrow(/\S/);
-      },
-    );
+    test.each([
+      { query: 'cat AND', message: 'Unexpected end of query' },
+      { query: '(cat', message: 'Unclosed "(" in query: expected ")"' },
+      { query: '"cat', message: 'Unclosed quote in phrase query' },
+      { query: 'AND OR NOT', message: 'Unexpected token "AND": expected operand' },
+    ])('should carry exact ParseError message when thrown for $query', ({ query, message }) => {
+      let caught: unknown;
+      try {
+        parseQuery(query);
+      } catch (error: unknown) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(ParseError);
+      expect(caught).toMatchObject({ message });
+    });
   });
 });

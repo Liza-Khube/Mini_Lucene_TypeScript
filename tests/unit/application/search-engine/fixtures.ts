@@ -6,6 +6,7 @@ import type { IDocumentInput } from '../../../../src/application/search-engine/p
 interface IInvalidTopKCase {
   readonly name: string;
   readonly topK: number;
+  readonly expectedMessage: string;
 }
 
 interface ITempCorpus {
@@ -43,11 +44,23 @@ export const RANKING_CORPUS: readonly IDocumentInput[] = Array.from({ length: 15
 });
 
 export const INVALID_TOP_K_CASES: readonly IInvalidTopKCase[] = [
-  { name: 'negative', topK: -1 },
-  { name: 'fractional', topK: 1.5 },
-  { name: 'NaN', topK: Number.NaN },
-  { name: 'positive Infinity', topK: Number.POSITIVE_INFINITY },
-  { name: 'negative Infinity', topK: Number.NEGATIVE_INFINITY },
+  { name: 'negative', topK: -1, expectedMessage: 'topK must be a non-negative integer, got -1' },
+  {
+    name: 'fractional',
+    topK: 1.5,
+    expectedMessage: 'topK must be a non-negative integer, got 1.5',
+  },
+  { name: 'NaN', topK: Number.NaN, expectedMessage: 'topK must be a non-negative integer, got NaN' },
+  {
+    name: 'positive Infinity',
+    topK: Number.POSITIVE_INFINITY,
+    expectedMessage: 'topK must be a non-negative integer, got Infinity',
+  },
+  {
+    name: 'negative Infinity',
+    topK: Number.NEGATIVE_INFINITY,
+    expectedMessage: 'topK must be a non-negative integer, got -Infinity',
+  },
 ];
 
 export async function createTempCorpus(files: Readonly<Record<string, string>>): Promise<ITempCorpus> {

@@ -18,7 +18,9 @@ describe('Application SearchEngine Errors', () => {
       expect(error).toBeInstanceOf(Error);
       expect(error).toBeInstanceOf(IndexNotInitializedError);
       expect(error.name).toBe('IndexNotInitializedError');
-      expect(error.message).toMatch(/\S/);
+      expect(error.message).toBe(
+        'Index is not initialized. Index a directory or document collection first.',
+      );
     });
 
     test('should be thrown by search and stats before any indexing occurs', () => {
@@ -26,6 +28,26 @@ describe('Application SearchEngine Errors', () => {
 
       expect(() => engine.search('people')).toThrow(IndexNotInitializedError);
       expect(() => engine.stats()).toThrow(IndexNotInitializedError);
+    });
+
+    test('should keep the engine uninitialized if the initial index() call fails', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const missingDir = join(temp.dirPath, 'does-not-exist');
+        const engine = new SearchEngine();
+
+        await expect(engine.index(missingDir)).rejects.toThrow(IndexDirectoryError);
+
+        expect(engine.isIndexed).toBe(false);
+        expect(() => engine.search('cat')).toThrow(
+          'Index is not initialized. Index a directory or document collection first.',
+        );
+        expect(() => engine.stats()).toThrow(
+          'Index is not initialized. Index a directory or document collection first.',
+        );
+      } finally {
+        await temp.cleanup();
+      }
     });
   });
 
@@ -65,8 +87,8 @@ describe('Application SearchEngine Errors', () => {
         }
 
         expect(caught).toBeInstanceOf(IndexDirectoryError);
-        expect((caught as IndexDirectoryError).directoryPath).toBe(missingDir);
-        expect((caught as IndexDirectoryError).cause).toBeDefined();
+        expect(caught).toMatchObject({ directoryPath: missingDir });
+        expect(caught).toHaveProperty('cause');
       } finally {
         await temp.cleanup();
       }
@@ -86,7 +108,7 @@ describe('Application SearchEngine Errors', () => {
         }
 
         expect(caught).toBeInstanceOf(IndexDirectoryError);
-        expect((caught as IndexDirectoryError).directoryPath).toBe(filePath);
+        expect(caught).toMatchObject({ directoryPath: filePath });
       } finally {
         await temp.cleanup();
       }
@@ -123,8 +145,8 @@ describe('Application SearchEngine Errors', () => {
       }
 
       expect(caught).toBeInstanceOf(IndexDirectoryError);
-      expect((caught as IndexDirectoryError).directoryPath).toBe(invalidPath);
-      expect((caught as IndexDirectoryError).cause).toBeDefined();
+      expect(caught).toMatchObject({ directoryPath: invalidPath });
+      expect(caught).toHaveProperty('cause');
     });
 
     test('should wrap non-ENOENT symlink stat errors such as ELOOP into IndexDirectoryError', async () => {
@@ -144,8 +166,8 @@ describe('Application SearchEngine Errors', () => {
         }
 
         expect(caught).toBeInstanceOf(IndexDirectoryError);
-        expect((caught as IndexDirectoryError).directoryPath).toBe(corpus.dirPath);
-        expect((caught as IndexDirectoryError).cause).toBeDefined();
+        expect(caught).toMatchObject({ directoryPath: corpus.dirPath });
+        expect(caught).toHaveProperty('cause');
       } finally {
         await corpus.cleanup();
       }
@@ -155,25 +177,60 @@ describe('Application SearchEngine Errors', () => {
   describe(RangeError.name, () => {
     test.each(INVALID_TOP_K_CASES)(
       'should throw RangeError from constructor when defaultTopK is $name',
-      ({ topK }) => {
-        expect(() => new SearchEngine({ defaultTopK: topK })).toThrow(RangeError);
+      ({ topK, expectedMessage }) => {
+        let caught: unknown;
+        try {
+          new SearchEngine({ defaultTopK: topK });
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: expectedMessage });
       },
     );
 
     test.each([
-      { name: 'invalid k1', options: { k1: -1 } },
-      { name: 'invalid b', options: { b: 2 } },
-    ])('should eagerly throw RangeError from constructor when bm25 has $name', ({ options }) => {
-      expect(() => new SearchEngine({ bm25: options })).toThrow(RangeError);
-    });
+      {
+        name: 'invalid k1',
+        options: { k1: -1 },
+        expectedMessage: 'k1 must be a non-negative finite number, got -1',
+      },
+      {
+        name: 'invalid b',
+        options: { b: 2 },
+        expectedMessage: 'b must be a finite number between 0 and 1, got 2',
+      },
+    ])(
+      'should eagerly throw RangeError from constructor when bm25 has $name',
+      ({ options, expectedMessage }) => {
+        let caught: unknown;
+        try {
+          new SearchEngine({ bm25: options });
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: expectedMessage });
+      },
+    );
 
     test('should throw RangeError from search for invalid topK even on empty or stop-word queries', () => {
       const engine = new SearchEngine();
       engine.indexDocuments(README_CORPUS);
 
-      expect(() => engine.search('people', { topK: -1 })).toThrow(RangeError);
-      expect(() => engine.search('', { topK: -1 })).toThrow(RangeError);
-      expect(() => engine.search('the', { topK: -1 })).toThrow(RangeError);
+      for (const query of ['people', '', 'the']) {
+        let caught: unknown;
+        try {
+          engine.search(query, { topK: -1 });
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: 'topK must be a non-negative integer, got -1' });
+      }
     });
   });
 

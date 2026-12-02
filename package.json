@@ -29,12 +29,13 @@
   "homepage": "https://github.com/Liza-Khube/Mini_Lucene_TypeScript#readme",
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/typescript-checker": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.6.5",
     "@vitest/coverage-v8": "^5.1.0",
     "fast-check": "^4.10.2",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   }
 }

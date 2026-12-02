@@ -4,3 +4,7 @@ export type QueryNode =
   | { readonly type: 'and'; readonly left: QueryNode; readonly right: QueryNode }
   | { readonly type: 'or'; readonly left: QueryNode; readonly right: QueryNode }
   | { readonly type: 'not'; readonly operand: QueryNode };
+
+export type ParsedQuery =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'query'; readonly ast: QueryNode };

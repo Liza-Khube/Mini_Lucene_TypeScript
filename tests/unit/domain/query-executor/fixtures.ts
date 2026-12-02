@@ -1,7 +1,8 @@
-import type {
-  DocId,
-  ICursor,
-  IPosting,
+import {
+  toDocId,
+  type DocId,
+  type ICursor,
+  type IPosting,
 } from '../../../../src/data/inverted-index/public-api.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
 import {
@@ -12,16 +13,22 @@ import {
 export interface QueryCase {
   query: string;
   ast: ExecutableQueryNode;
-  expected: DocId[];
+  expected: number[];
 }
 
 export const STOP_WORD_SLOT = '_';
 
-export const term = (value: string): ExecutableQueryNode => ({ type: 'term', value });
+export const term = (value: string): ExecutableQueryNode => ({
+  type: 'term',
+  value,
+  surface: value,
+});
 
 export const phrase = (...slots: Array<string | null>): ExecutableQueryNode => ({
   type: 'phrase',
-  terms: slots.flatMap((value, offset) => (value === null ? [] : [{ value, offset }])),
+  terms: slots.flatMap((value, offset) =>
+    value === null ? [] : [{ value, offset, surface: value }],
+  ),
 });
 
 export const and = (
@@ -45,21 +52,8 @@ export const nestNot = (depth: number, inner: ExecutableQueryNode): ExecutableQu
   Array.from({ length: depth }).reduce<ExecutableQueryNode>((node) => not(node), inner);
 
 function createCursor<T>(items: readonly T[]): ICursor<T> {
-  let index = -1;
   return {
-    hasNext: () => index + 1 < items.length,
-    next: () => {
-      if (index + 1 >= items.length) {
-        index = items.length;
-        return undefined;
-      }
-      index += 1;
-      return items[index];
-    },
-    current: () => (index >= 0 && index < items.length ? items[index] : undefined),
-    reset: () => {
-      index = -1;
-    },
+    hasNext: () => items.length > 0,
     toArray: () => [...items],
     *[Symbol.iterator]() {
       yield* items;
@@ -70,7 +64,8 @@ function createCursor<T>(items: readonly T[]): ICursor<T> {
 export const buildIndex = (docs: readonly string[]): IQueryIndex => {
   const postings = new Map<string, IPosting[]>();
 
-  docs.forEach((text, docId) => {
+  docs.forEach((text, index) => {
+    const docId = toDocId(index);
     const slots = text.trim() === '' ? [] : text.trim().split(/\s+/);
     const positionsByTerm = new Map<string, number[]>();
 

@@ -1,46 +1,60 @@
+import { invariantChecksEnabled } from '../../shared/invariants.js';
 import type { QueryNode } from '../query-parser/public-api.js';
 import { isStopWord, stem } from '../text-analyzer/public-api.js';
-import type { ExecutableQueryNode, IPhraseTerm } from './types.js';
+import type { AnalyzedQuery, ExecutableQueryNode, IPhraseTerm } from './types.js';
+import { assertValidExecutableQuery } from './validate-executable-query.js';
 
-type AnalyzeFrame =
+const VANISHED: unique symbol = Symbol('vanished');
+type AnalysisResult = ExecutableQueryNode | typeof VANISHED;
+
+type AnalysisFrame =
   | { readonly kind: 'visit'; readonly node: QueryNode }
   | { readonly kind: 'apply'; readonly operator: 'not' | 'and' | 'or' };
 
-function analyzeTerm(rawTerm: string): ExecutableQueryNode | null {
-  const normalized = rawTerm.toLowerCase();
-  if (normalized === '' || isStopWord(normalized)) {
-    return null;
+function popResult(results: AnalysisResult[]): AnalysisResult {
+  const value = results.pop();
+  // Stryker disable all: unreachable internal invariant
+  if (value === undefined) {
+    throw new Error('Internal error: analyzer result stack underflow');
   }
-  return { type: 'term', value: stem(normalized) };
+  // Stryker restore all
+  return value;
 }
 
-function analyzePhrase(rawTerms: readonly string[]): ExecutableQueryNode | null {
+function analyzeTerm(rawTerm: string): AnalysisResult {
+  if (isStopWord(rawTerm)) {
+    return VANISHED;
+  }
+  return { type: 'term', value: stem(rawTerm), surface: rawTerm };
+}
+
+function analyzePhrase(rawTerms: readonly string[]): AnalysisResult {
   const terms: IPhraseTerm[] = [];
 
   for (let offset = 0; offset < rawTerms.length; offset += 1) {
-    const normalized = rawTerms[offset]!.toLowerCase();
-    if (normalized !== '' && !isStopWord(normalized)) {
-      terms.push({ value: stem(normalized), offset });
+    const rawTerm = rawTerms[offset]!;
+    if (!isStopWord(rawTerm)) {
+      terms.push({ value: stem(rawTerm), offset, surface: rawTerm });
     }
   }
 
-  return terms.length === 0 ? null : { type: 'phrase', terms };
+  return terms.length === 0 ? VANISHED : { type: 'phrase', terms };
 }
 
 function combineBinary(
   operator: 'and' | 'or',
-  left: ExecutableQueryNode | null,
-  right: ExecutableQueryNode | null,
-): ExecutableQueryNode | null {
-  if (left === null) return right;
-  if (right === null) return left;
+  left: AnalysisResult,
+  right: AnalysisResult,
+): AnalysisResult {
+  if (left === VANISHED) return right;
+  if (right === VANISHED) return left;
   return { type: operator, left, right };
 }
 
 function visitAnalyzeNode(
   node: QueryNode,
-  stack: AnalyzeFrame[],
-  results: Array<ExecutableQueryNode | null>,
+  stack: AnalysisFrame[],
+  results: AnalysisResult[],
 ): void {
   switch (node.type) {
     case 'term':
@@ -59,37 +73,63 @@ function visitAnalyzeNode(
       stack.push({ kind: 'visit', node: node.right });
       stack.push({ kind: 'visit', node: node.left });
       return;
+    // Stryker disable all: unreachable internal invariant
     default: {
       const unexpectedNode: never = node;
       throw new Error(
         `Unknown query node type: "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
       );
     }
+    // Stryker restore all
   }
 }
 
-export function analyzeQuery(ast: QueryNode | null): ExecutableQueryNode | null {
-  if (ast === null) {
-    return null;
-  }
-
-  const stack: AnalyzeFrame[] = [{ kind: 'visit', node: ast }];
-  const results: Array<ExecutableQueryNode | null> = [];
+export function analyzeQuery(ast: QueryNode): AnalyzedQuery {
+  const stack: AnalysisFrame[] = [{ kind: 'visit', node: ast }];
+  const results: AnalysisResult[] = [];
 
   while (stack.length > 0) {
     const frame = stack.pop()!;
 
-    if (frame.kind === 'visit') {
-      visitAnalyzeNode(frame.node, stack, results);
-    } else if (frame.operator === 'not') {
-      const operand = results.pop()!;
-      results.push(operand === null ? null : { type: 'not', operand });
-    } else {
-      const right = results.pop()!;
-      const left = results.pop()!;
-      results.push(combineBinary(frame.operator, left, right));
+    switch (frame.kind) {
+      case 'visit':
+        visitAnalyzeNode(frame.node, stack, results);
+        break;
+      case 'apply':
+        if (frame.operator === 'not') {
+          const operand = popResult(results);
+          results.push(operand === VANISHED ? VANISHED : { type: 'not', operand });
+        } else {
+          const right = popResult(results);
+          const left = popResult(results);
+          results.push(combineBinary(frame.operator, left, right));
+        }
+        break;
+      // Stryker disable all: unreachable internal invariant
+      default: {
+        const unexpectedFrame: never = frame;
+        throw new Error(`Internal error: unknown analysis frame "${String(unexpectedFrame)}"`);
+      }
+      // Stryker restore all
     }
   }
 
-  return results.pop()!;
+  // Stryker disable all: unreachable internal invariant
+  if (results.length !== 1) {
+    throw new Error(`Internal error: expected 1 analyzer result, got ${results.length}`);
+  }
+  // Stryker restore all
+
+  const root = popResult(results);
+  if (root === VANISHED) {
+    return { kind: 'stop-words-only' };
+  }
+
+  // Stryker disable all: test-only invariant check hook
+  if (invariantChecksEnabled()) {
+    assertValidExecutableQuery(root);
+  }
+  // Stryker restore all
+
+  return { kind: 'query', node: root };
 }

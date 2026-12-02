@@ -1,17 +1,23 @@
-import type { ExecutableQueryNode } from './types.js';
+import type { ExecutableQueryNode, IPositiveTerm } from './types.js';
 
 interface ITraversalFrame {
   readonly node: ExecutableQueryNode;
   readonly negated: boolean;
 }
 
-export function extractPositiveTerms(ast: ExecutableQueryNode | null): string[] {
-  if (ast === null) {
-    return [];
+function recordPositiveTerm(
+  byIndexedTerm: Map<string, IPositiveTerm>,
+  indexedTerm: string,
+  surface: string,
+): void {
+  if (!byIndexedTerm.has(indexedTerm)) {
+    byIndexedTerm.set(indexedTerm, { indexedTerm, surface });
   }
+}
 
+export function extractPositiveTerms(ast: ExecutableQueryNode): IPositiveTerm[] {
   const stack: ITraversalFrame[] = [{ node: ast, negated: false }];
-  const terms = new Set<string>();
+  const byIndexedTerm = new Map<string, IPositiveTerm>();
 
   while (stack.length > 0) {
     const { node, negated } = stack.pop()!;
@@ -19,13 +25,13 @@ export function extractPositiveTerms(ast: ExecutableQueryNode | null): string[] 
     switch (node.type) {
       case 'term':
         if (!negated) {
-          terms.add(node.value);
+          recordPositiveTerm(byIndexedTerm, node.value, node.surface);
         }
         break;
       case 'phrase':
         if (!negated) {
           for (const phraseTerm of node.terms) {
-            terms.add(phraseTerm.value);
+            recordPositiveTerm(byIndexedTerm, phraseTerm.value, phraseTerm.surface);
           }
         }
         break;
@@ -37,14 +43,16 @@ export function extractPositiveTerms(ast: ExecutableQueryNode | null): string[] 
         stack.push({ node: node.right, negated });
         stack.push({ node: node.left, negated });
         break;
+      // Stryker disable all: unreachable internal invariant
       default: {
         const unexpectedNode: never = node;
         throw new Error(
-          `Unknown query node type: "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
+          `Internal error: unknown query node type "${String((unexpectedNode as { readonly type?: unknown }).type)}"`,
         );
       }
+      // Stryker restore all
     }
   }
 
-  return [...terms];
+  return [...byIndexedTerm.values()];
 }
