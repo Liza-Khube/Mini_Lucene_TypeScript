@@ -23,6 +23,7 @@ const deepParensArb: fc.Arbitrary<string> = fc
 
 const leafQueryNodeArb: fc.Arbitrary<QueryNode> = fc.oneof(
   lowercaseTokenArb.map((value): QueryNode => ({ type: 'term', value })),
+  lowercaseTokenArb.map((value): QueryNode => ({ type: 'fuzzy', value })),
   fc
     .array(lowercaseTokenArb, { minLength: 1, maxLength: 4 })
     .map((terms): QueryNode => ({ type: 'phrase', terms })),
@@ -57,6 +58,8 @@ function renderParenthesized(node: QueryNode): string {
   switch (node.type) {
     case 'term':
       return node.value;
+    case 'fuzzy':
+      return `${node.value}~`;
     case 'phrase':
       return `"${node.terms.join(' ')}"`;
     case 'not':

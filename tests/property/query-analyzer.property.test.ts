@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   analyzeQuery,
   assertValidExecutableQuery,
-  type ExecutableQueryNode,
+  type AnalyzedQueryNode,
 } from '../../src/domain/query-analyzer/public-api.js';
 import type { QueryNode } from '../../src/domain/query-parser/public-api.js';
 import { TextAnalyzer, isStopWord } from '../../src/domain/text-analyzer/public-api.js';
@@ -24,6 +24,7 @@ const anyWordArb = fc.oneof(
 function buildAstArb(wordArb: fc.Arbitrary<string>, maxDepth: number): fc.Arbitrary<QueryNode> {
   const leaf: fc.Arbitrary<QueryNode> = fc.oneof(
     wordArb.map((value): QueryNode => ({ type: 'term', value })),
+    wordArb.map((value): QueryNode => ({ type: 'fuzzy', value })),
     fc
       .array(wordArb, { minLength: 1, maxLength: 5 })
       .map((terms): QueryNode => ({ type: 'phrase', terms })),
@@ -56,6 +57,7 @@ const stopOnlyAstArb: fc.Arbitrary<QueryNode> = buildAstArb(stopWordArb, 3);
 function deepFreezeAst(node: QueryNode): QueryNode {
   switch (node.type) {
     case 'term':
+    case 'fuzzy':
       return Object.freeze({ ...node });
     case 'phrase':
       return Object.freeze({ type: 'phrase', terms: Object.freeze([...node.terms]) });
@@ -71,12 +73,12 @@ function deepFreezeAst(node: QueryNode): QueryNode {
   }
 }
 
-function collectTermNodes(root: ExecutableQueryNode): string[] {
+function collectTermNodes(root: AnalyzedQueryNode): string[] {
   const surfaces: string[] = [];
-  const stack: ExecutableQueryNode[] = [root];
+  const stack: AnalyzedQueryNode[] = [root];
   while (stack.length > 0) {
     const cur = stack.pop()!;
-    if (cur.type === 'term') {
+    if (cur.type === 'term' || cur.type === 'fuzzy') {
       surfaces.push(cur.surface);
     } else if (cur.type === 'phrase') {
       for (const t of cur.terms) surfaces.push(t.surface);
