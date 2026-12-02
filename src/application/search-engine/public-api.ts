@@ -2,6 +2,7 @@ export type { DocId } from '../../data/inverted-index/public-api.js';
 export type { IBm25Options } from '../../domain/ranking/public-api.js';
 export type {
   IDocumentInput,
+  IFuzzyExpansion,
   IIndexResult,
   IIndexStats,
   IIndexSummary,

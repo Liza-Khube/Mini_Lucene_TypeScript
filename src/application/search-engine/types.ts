@@ -38,13 +38,18 @@ export interface ISearchHit {
   readonly matches: readonly ITermMatch[];
 }
 
+export interface IFuzzyExpansion {
+  readonly term: string;
+  readonly matches: readonly string[];
+}
+
 export type SearchResult = {
   readonly query: string;
   readonly totalHits: number;
   readonly hits: readonly ISearchHit[];
   readonly durationMs: number;
 } & (
-  | { readonly status: 'ok' }
+  | { readonly status: 'ok'; readonly fuzzyExpansions: readonly IFuzzyExpansion[] }
   | { readonly status: 'empty-query' | 'stop-words-only'; readonly message: string }
 );
 

@@ -20,6 +20,7 @@ import {
 import { TextAnalyzer } from '../../domain/text-analyzer/public-api.js';
 import { compareUtf16CodeUnits, loadDocumentsFromDirectory } from './document-loader.js';
 import { IndexNotInitializedError } from './errors.js';
+import { expandFuzzyTerms } from './fuzzy-expansion.js';
 import { collectTermMatches } from './term-matches.js';
 import type {
   IDocumentInput,
@@ -137,8 +138,9 @@ export class SearchEngine implements ISearchEngine {
         break;
     }
 
-    const candidates = state.executor.execute(analyzed.node);
-    const positiveTerms = extractPositiveTerms(analyzed.node);
+    const { node: executableNode, fuzzyExpansions } = expandFuzzyTerms(analyzed.node, state.index);
+    const candidates = state.executor.execute(executableNode);
+    const positiveTerms = extractPositiveTerms(executableNode);
     const scored = state.ranker.rank(
       candidates,
       positiveTerms.map((term) => term.indexedTerm),
@@ -149,6 +151,7 @@ export class SearchEngine implements ISearchEngine {
     return {
       query,
       status: 'ok',
+      fuzzyExpansions,
       totalHits: candidates.size,
       hits,
       durationMs: elapsedMs(startTime, this.clock),
