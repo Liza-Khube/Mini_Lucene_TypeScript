@@ -3,6 +3,7 @@ import { stdin, stdout } from 'node:process';
 import type { Readable, Writable } from 'node:stream';
 
 import type {
+  IIndexLoadResult,
   IIndexResult,
   IIndexStats,
   ISearchEngine,
@@ -69,6 +70,13 @@ export class CommandShell {
       case 'search':
         this.print(this.formatSearchResult(this.engine.search(args)));
         break;
+      case 'save':
+        await this.engine.save(args);
+        this.print(`Saved to ${args}`);
+        break;
+      case 'load':
+        this.print(this.formatLoadResult(args, await this.engine.load(args)));
+        break;
       case 'stats':
         this.print(this.formatStats(this.engine.stats()));
         break;
@@ -126,8 +134,18 @@ export class CommandShell {
     return lines.join('\n');
   }
 
+  private formatLoadResult(filePath: string, result: IIndexLoadResult): string {
+    const docLabel = result.documentCount === 1 ? 'document' : 'documents';
+    const termLabel = result.termCount === 1 ? 'term' : 'terms';
+    return `Loaded ${result.documentCount} ${docLabel}, ${result.termCount} unique ${termLabel} from ${filePath} (${result.durationMs.toFixed(1)} ms)`;
+  }
+
   private formatStats(stats: IIndexStats): string {
-    return `Documents: ${stats.documentCount}\nUnique terms: ${stats.termCount}`;
+    return [
+      `Documents: ${stats.documentCount}`,
+      `Unique terms: ${stats.termCount}`,
+      `Index size: ${stats.indexSizeBytes} bytes`,
+    ].join('\n');
   }
 
   private print(text: string): void {

@@ -3,7 +3,10 @@ export type { IBm25Options } from '../../domain/ranking/public-api.js';
 export type {
   IDocumentInput,
   IFuzzyExpansion,
+  IIndexCounts,
+  IIndexLoadResult,
   IIndexResult,
+  IIndexSaveResult,
   IIndexStats,
   IIndexSummary,
   ISearchEngine,
@@ -16,5 +19,6 @@ export type {
 } from './types.js';
 export { DuplicateSourceError } from '../../data/inverted-index/public-api.js';
 export { ParseError } from '../../domain/query-parser/public-api.js';
-export { IndexDirectoryError, IndexNotInitializedError } from './errors.js';
+export { CorruptedIndexError } from '../../infrastructure/serialization/public-api.js';
+export { IndexDirectoryError, IndexFileError, IndexNotInitializedError } from './errors.js';
 export { DEFAULT_TOP_K, SearchEngine } from './search-engine.js';

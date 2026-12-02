@@ -78,7 +78,7 @@ function formatDocumentSource(
   return `${base}${separator}${relativePath}`;
 }
 
-function getErrorCode(error: unknown): string | undefined {
+export function getErrorCode(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const code = (error as { readonly code?: unknown }).code;
     return typeof code === 'string' ? code : undefined;

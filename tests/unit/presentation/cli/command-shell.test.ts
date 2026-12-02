@@ -7,7 +7,9 @@ import { CommandShell } from '../../../../src/presentation/cli/public-api.js';
 const EXPECTED_HELP_OUTPUT = [
   'index <path>    read all .txt files in the folder, index them and display statistics',
   'search <query>  execute the query and return the top-K results',
-  'stats           return the number of documents and terms for the current index',
+  'save <file>     save the current index to a binary file',
+  'load <file>     load the index from a binary file instead of the current one',
+  'stats           return the number of documents, terms and the index size',
   'help            show available commands',
   'exit            exit the app',
 ].join('\n');
@@ -37,9 +39,20 @@ function createMockEngine(overrides: Partial<ISearchEngine> = {}): ISearchEngine
       hits: [],
       durationMs: 0,
     })),
+    save: vi.fn(async () => ({
+      byteLength: 11,
+      durationMs: 0,
+    })),
+    load: vi.fn(async () => ({
+      documentCount: 0,
+      termCount: 0,
+      byteLength: 11,
+      durationMs: 0,
+    })),
     stats: vi.fn(() => ({
       documentCount: 0,
       termCount: 0,
+      indexSizeBytes: 11,
     })),
     ...overrides,
   };
@@ -134,9 +147,11 @@ describe('Presentation CommandShell', () => {
 
     test('should recognize uppercase STATS case-insensitively', async () => {
       const engine = createMockEngine({
-        stats: vi.fn(() => ({ documentCount: 2, termCount: 5 })),
+        stats: vi.fn(() => ({ documentCount: 2, termCount: 5, indexSizeBytes: 64 })),
       });
-      expect(await runSingleCommand('STATS', engine)).toBe('Documents: 2\nUnique terms: 5\n');
+      expect(await runSingleCommand('STATS', engine)).toBe(
+        'Documents: 2\nUnique terms: 5\nIndex size: 64 bytes\n',
+      );
     });
 
     test('should recognize uppercase INDEX and preserve argument case', async () => {
@@ -207,12 +222,16 @@ describe('Presentation CommandShell', () => {
     test.each([
       ['index', 'Usage: index <path>\n'],
       ['search', 'Usage: search <query>\n'],
+      ['save', 'Usage: save <file>\n'],
+      ['load', 'Usage: load <file>\n'],
     ])('should show usage and not execute when "%s" has no arguments', async (name, expected) => {
       const engine = createMockEngine();
       const output = await runSingleCommand(name, engine);
       expect(output).toBe(expected);
       expect(engine.index).not.toHaveBeenCalled();
       expect(engine.search).not.toHaveBeenCalled();
+      expect(engine.save).not.toHaveBeenCalled();
+      expect(engine.load).not.toHaveBeenCalled();
     });
 
     test.each(['stats', 'help', 'exit'])(
@@ -442,17 +461,102 @@ describe('Presentation CommandShell', () => {
   });
 
   describe('stats command', () => {
-    test('should print index stats', async () => {
+    test('should print index stats with the index size', async () => {
       const engine = createMockEngine({
         stats: vi.fn(() => ({
           documentCount: 150,
           termCount: 4250,
+          indexSizeBytes: 52_314,
         })),
       });
 
       const output = await runSingleCommand('stats', engine);
       expect(engine.stats).toHaveBeenCalledTimes(1);
-      expect(output).toBe('Documents: 150\nUnique terms: 4250\n');
+      expect(output).toBe('Documents: 150\nUnique terms: 4250\nIndex size: 52314 bytes\n');
+    });
+  });
+
+  describe('save command', () => {
+    test('should save the index to the given file and print the README confirmation', async () => {
+      const engine = createMockEngine();
+
+      const output = await runSingleCommand('save docs2.bin', engine);
+
+      expect(engine.save).toHaveBeenCalledTimes(1);
+      expect(engine.save).toHaveBeenCalledWith('docs2.bin');
+      expect(output).toBe('Saved to docs2.bin\n');
+    });
+
+    test('should pass a path with spaces and preserve its case', async () => {
+      const engine = createMockEngine();
+
+      const output = await runSingleCommand('SAVE ./My Indexes/Docs.bin  ', engine);
+
+      expect(engine.save).toHaveBeenCalledWith('./My Indexes/Docs.bin');
+      expect(output).toBe('Saved to ./My Indexes/Docs.bin\n');
+    });
+
+    test('should print the save error with Error prefix and keep running', async () => {
+      const engine = createMockEngine({
+        save: vi.fn(async () => {
+          throw new Error('Index is not initialized. Index a directory or document collection first.');
+        }),
+      });
+
+      const output = await runSession(['save docs.bin', 'help', 'exit'], engine);
+
+      expect(output).toContain(
+        'Error: Index is not initialized. Index a directory or document collection first.\n',
+      );
+      expect(output).toContain('read all .txt files');
+    });
+  });
+
+  describe('load command', () => {
+    test('should load the index from the given file and print a plural summary', async () => {
+      const engine = createMockEngine({
+        load: vi.fn(async () => ({
+          documentCount: 150,
+          termCount: 4250,
+          byteLength: 52_314,
+          durationMs: 12.34,
+        })),
+      });
+
+      const output = await runSingleCommand('load docs.bin', engine);
+
+      expect(engine.load).toHaveBeenCalledTimes(1);
+      expect(engine.load).toHaveBeenCalledWith('docs.bin');
+      expect(output).toBe('Loaded 150 documents, 4250 unique terms from docs.bin (12.3 ms)\n');
+    });
+
+    test('should print singular labels for one document and one term', async () => {
+      const engine = createMockEngine({
+        load: vi.fn(async () => ({
+          documentCount: 1,
+          termCount: 1,
+          byteLength: 20,
+          durationMs: 0.5,
+        })),
+      });
+
+      const output = await runSingleCommand('LOAD ./Indexes/One.bin', engine);
+
+      expect(engine.load).toHaveBeenCalledWith('./Indexes/One.bin');
+      expect(output).toBe('Loaded 1 document, 1 unique term from ./Indexes/One.bin (0.5 ms)\n');
+    });
+
+    test('should print the load error with Error prefix and keep running', async () => {
+      const engine = createMockEngine({
+        load: vi.fn(async () => {
+          throw new Error('Index file "missing.bin" does not exist');
+        }),
+      });
+
+      const output = await runSession(['load missing.bin', 'stats', 'exit'], engine);
+
+      expect(output).toContain('Error: Index file "missing.bin" does not exist\n');
+      expect(output).toContain('Documents: 0\nUnique terms: 0\nIndex size: 11 bytes\n');
     });
   });
 
@@ -523,12 +627,13 @@ describe('Presentation CommandShell', () => {
         stats: vi.fn(() => ({
           documentCount: 3,
           termCount: 10,
+          indexSizeBytes: 96,
         })),
       });
 
       const output = await runSession(['index ./docs', 'stats', 'exit'], engine);
       expect(output).toContain('Indexed 3 documents, 10 unique terms (2.5 ms)');
-      expect(output).toContain('Documents: 3\nUnique terms: 10');
+      expect(output).toContain('Documents: 3\nUnique terms: 10\nIndex size: 96 bytes');
       expect(output).toContain('Exiting...');
     });
   });

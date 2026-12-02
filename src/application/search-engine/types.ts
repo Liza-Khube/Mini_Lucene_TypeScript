@@ -11,17 +11,30 @@ export interface ISkippedFile {
   readonly reason: string;
 }
 
-export interface IIndexStats {
+export interface IIndexCounts {
   readonly documentCount: number;
   readonly termCount: number;
 }
 
-export interface IIndexSummary extends IIndexStats {
+export interface IIndexStats extends IIndexCounts {
+  readonly indexSizeBytes: number;
+}
+
+export interface IIndexSummary extends IIndexCounts {
   readonly durationMs: number;
 }
 
 export interface IIndexResult extends IIndexSummary {
   readonly skippedFiles: readonly ISkippedFile[];
+}
+
+export interface IIndexSaveResult {
+  readonly byteLength: number;
+  readonly durationMs: number;
+}
+
+export interface IIndexLoadResult extends IIndexSummary {
+  readonly byteLength: number;
 }
 
 export interface ITermMatch {
@@ -68,5 +81,7 @@ export interface ISearchEngine {
   index(directoryPath: string): Promise<IIndexResult>;
   indexDocuments(documents: readonly IDocumentInput[]): IIndexSummary;
   search(query: string, options?: ISearchOptions): SearchResult;
+  save(filePath: string): Promise<IIndexSaveResult>;
+  load(filePath: string): Promise<IIndexLoadResult>;
   stats(): IIndexStats;
 }

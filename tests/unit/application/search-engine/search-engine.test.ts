@@ -1,4 +1,4 @@
-import { mkdir, rm, symlink } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -6,6 +6,7 @@ import {
   DEFAULT_TOP_K,
   SearchEngine,
   type IDocumentInput,
+  type SearchResult,
 } from '../../../../src/application/search-engine/public-api.js';
 import { RANKING_CORPUS, README_CORPUS, createTempCorpus } from './fixtures.js';
 
@@ -71,6 +72,7 @@ describe('Application SearchEngine', () => {
       expect(engine.stats()).toStrictEqual({
         documentCount: indexResult.documentCount,
         termCount: indexResult.termCount,
+        indexSizeBytes: expect.any(Number),
       });
     });
 
@@ -763,6 +765,348 @@ describe('Application SearchEngine', () => {
       if (result.status !== 'ok') throw new Error('Expected ok');
 
       expect(result.hits.map((h) => h.source)).toStrictEqual(['dog.txt']);
+    });
+  });
+
+  describe('index size in stats', () => {
+    test('should report the size of the serialized index for an empty collection', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([]);
+
+      expect(engine.stats()).toStrictEqual({ documentCount: 0, termCount: 0, indexSizeBytes: 11 });
+    });
+
+    test('should report the exact serialized size for a small collection', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'a.txt', rawText: 'dog and cat' }]);
+
+      expect(engine.stats()).toStrictEqual({ documentCount: 1, termCount: 2, indexSizeBytes: 34 });
+    });
+
+    test('should report the same size as the file written by save', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+
+        const saved = await engine.save(filePath);
+
+        expect(engine.stats().indexSizeBytes).toBe((await stat(filePath)).size);
+        expect(saved.byteLength).toBe(engine.stats().indexSizeBytes);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should grow with the collection and be recomputed after re-indexing', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments(README_CORPUS.slice(0, 1));
+      const small = engine.stats().indexSizeBytes;
+
+      engine.indexDocuments(README_CORPUS);
+      const large = engine.stats().indexSizeBytes;
+
+      expect(large).toBeGreaterThan(small);
+      expect(engine.stats().indexSizeBytes).toBe(large);
+    });
+
+    test('should be smaller than the raw text for a repetitive collection thanks to compression', () => {
+      const rawText = Array.from({ length: 2000 }, (_, i) => (i % 2 === 0 ? 'people' : 'soup')).join(' ');
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'big.txt', rawText }]);
+
+      expect(engine.stats().indexSizeBytes).toBeLessThan(Buffer.byteLength(rawText, 'utf8') / 3);
+    });
+  });
+
+  describe('save and load', () => {
+    const QUERIES = [
+      'people',
+      'soup',
+      'people AND NOT soup',
+      'warm OR stories',
+      '"warm soup"',
+      '(people OR soup) AND NOT lunch',
+      'peple~',
+      'unicorn',
+      'the',
+      '',
+    ] as const;
+
+    const withoutDuration = (result: SearchResult): Omit<SearchResult, 'durationMs'> => {
+      const { durationMs: _durationMs, ...rest } = result;
+      return rest;
+    };
+
+    test('should restore an index that gives identical stats and search results', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const original = new SearchEngine();
+        original.indexDocuments(README_CORPUS);
+        await original.save(filePath);
+
+        const restored = new SearchEngine();
+        expect(restored.isIndexed).toBe(false);
+        await restored.load(filePath);
+
+        expect(restored.isIndexed).toBe(true);
+        expect(restored.stats()).toStrictEqual(original.stats());
+        for (const query of QUERIES) {
+          expect(withoutDuration(restored.search(query))).toStrictEqual(
+            withoutDuration(original.search(query)),
+          );
+        }
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should keep BM25 ranking order and scores across save and load', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'ranking.bin');
+        const original = new SearchEngine();
+        original.indexDocuments(RANKING_CORPUS);
+        await original.save(filePath);
+
+        const restored = new SearchEngine();
+        await restored.load(filePath);
+
+        const expected = original.search('cat', { topK: 15 }).hits;
+        const actual = restored.search('cat', { topK: 15 }).hits;
+        expect(actual.map((h) => [h.rank, h.source, h.score])).toStrictEqual(
+          expected.map((h) => [h.rank, h.source, h.score]),
+        );
+        expect(actual[0]!.source).toBe('doc15.txt');
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should return the save summary with byte length and measured duration', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const times = [0, 1, 10, 14.5];
+        let call = 0;
+        const engine = new SearchEngine({ clock: () => times[call++]! });
+        engine.indexDocuments(README_CORPUS);
+
+        const result = await engine.save(filePath);
+
+        expect(result).toStrictEqual({
+          byteLength: (await stat(filePath)).size,
+          durationMs: 4.5,
+        });
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should return the load summary with counts, byte length, and measured duration', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const source = new SearchEngine();
+        source.indexDocuments(README_CORPUS);
+        await source.save(filePath);
+
+        const times = [100, 102.25];
+        let call = 0;
+        const engine = new SearchEngine({ clock: () => times[call++]! });
+        const result = await engine.load(filePath);
+
+        expect(result).toStrictEqual({
+          documentCount: 4,
+          termCount: source.stats().termCount,
+          byteLength: (await stat(filePath)).size,
+          durationMs: 2.25,
+        });
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should replace the current index completely on load', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'old.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments([{ source: 'old.txt', rawText: 'ancient mammoth fossil' }]);
+        await engine.save(filePath);
+
+        engine.indexDocuments([{ source: 'new.txt', rawText: 'modern rocket science' }]);
+        expect(engine.search('rocket').totalHits).toBe(1);
+
+        await engine.load(filePath);
+
+        expect(engine.stats().documentCount).toBe(1);
+        expect(engine.search('rocket').totalHits).toBe(0);
+        expect(engine.search('mammoth').hits.map((hit) => hit.source)).toStrictEqual(['old.txt']);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should not change the engine state when saving', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const engine = new SearchEngine({ clock: () => 0 });
+        engine.indexDocuments(README_CORPUS);
+        const statsBefore = engine.stats();
+        const resultBefore = engine.search('people');
+
+        await engine.save(join(temp.dirPath, 'docs.bin'));
+
+        expect(engine.stats()).toStrictEqual(statsBefore);
+        expect(engine.search('people')).toStrictEqual(resultBefore);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should write byte-identical files for the same collection, also after a load', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const first = join(temp.dirPath, 'first.bin');
+        const second = join(temp.dirPath, 'second.bin');
+        const third = join(temp.dirPath, 'third.bin');
+
+        const engineA = new SearchEngine();
+        engineA.indexDocuments(README_CORPUS);
+        await engineA.save(first);
+
+        const engineB = new SearchEngine();
+        engineB.indexDocuments([...README_CORPUS].reverse());
+        await engineB.save(second);
+
+        const engineC = new SearchEngine();
+        await engineC.load(first);
+        await engineC.save(third);
+
+        const firstBytes = await readFile(first);
+        expect(await readFile(second)).toStrictEqual(firstBytes);
+        expect(await readFile(third)).toStrictEqual(firstBytes);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should start the file with the "MLIX" magic number', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+        await engine.save(filePath);
+
+        expect((await readFile(filePath)).subarray(0, 4).toString('latin1')).toBe('MLIX');
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should overwrite an existing file without leaving temporary files behind', async () => {
+      const temp = await createTempCorpus({ 'docs.bin': 'previous content that is not an index' });
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+
+        await engine.save(filePath);
+        await engine.save(filePath);
+
+        expect(await readdir(temp.dirPath)).toStrictEqual(['docs.bin']);
+        const restored = new SearchEngine();
+        await restored.load(filePath);
+        expect(restored.stats()).toStrictEqual(engine.stats());
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should save and load an empty collection', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'empty.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments([]);
+        await engine.save(filePath);
+
+        const restored = new SearchEngine();
+        const result = await restored.load(filePath);
+
+        expect(result.documentCount).toBe(0);
+        expect(result.byteLength).toBe(11);
+        expect(restored.search('cat').totalHits).toBe(0);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should keep sources with non-ASCII characters and document ids across save and load', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'unicode.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments([
+          { source: './документи/b.txt', rawText: 'people' },
+          { source: './docs/😀.txt', rawText: 'people soup' },
+        ]);
+        await engine.save(filePath);
+
+        const restored = new SearchEngine();
+        await restored.load(filePath);
+
+        expect(
+          restored.search('people').hits.map((h) => ({ docId: h.docId, source: h.source })),
+        ).toStrictEqual(
+          engine.search('people').hits.map((h) => ({ docId: h.docId, source: h.source })),
+        );
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should apply the loading engine BM25 options because the file stores only the index', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const defaultEngine = new SearchEngine();
+        defaultEngine.indexDocuments(README_CORPUS);
+        await defaultEngine.save(filePath);
+
+        const tunedEngine = new SearchEngine({ bm25: { k1: 0.5, b: 0 } });
+        await tunedEngine.load(filePath);
+        const tunedReference = new SearchEngine({ bm25: { k1: 0.5, b: 0 } });
+        tunedReference.indexDocuments(README_CORPUS);
+
+        expect(tunedEngine.search('people').hits).toStrictEqual(tunedReference.search('people').hits);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should accept a relative file path', async () => {
+      if (!canUseRelativeTmpPath) return;
+
+      const temp = await createTempCorpus({});
+      try {
+        const relativePath = relative(process.cwd(), join(temp.dirPath, 'relative.bin'));
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+
+        await engine.save(relativePath);
+        const restored = new SearchEngine();
+        await restored.load(relativePath);
+
+        expect(restored.stats()).toStrictEqual(engine.stats());
+        expect(relativePath.split(sep)[0]).not.toBe('');
+      } finally {
+        await temp.cleanup();
+      }
     });
   });
 });

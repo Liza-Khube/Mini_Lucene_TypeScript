@@ -12,8 +12,16 @@ const COMMANDS = {
     argsHint: '<query>',
     description: 'execute the query and return the top-K results',
   },
+  save: {
+    argsHint: '<file>',
+    description: 'save the current index to a binary file',
+  },
+  load: {
+    argsHint: '<file>',
+    description: 'load the index from a binary file instead of the current one',
+  },
   stats: {
-    description: 'return the number of documents and terms for the current index',
+    description: 'return the number of documents, terms and the index size',
   },
   help: {
     description: 'show available commands',
