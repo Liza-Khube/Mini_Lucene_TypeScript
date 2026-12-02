@@ -9,15 +9,7 @@ import {
 } from '../../../../src/domain/ranking/public-api.js';
 import { idSet } from '../../../helpers/doc-ids.js';
 import {
-  BASIC_DOCS,
-  CORE_DOCS,
   INVALID_BM25_OPTIONS_CASES,
-  LARGE_TOP_K_DOCS,
-  ORDER_SENSITIVE_DOCS,
-  SAMPLE_DOCS,
-  SUM_DOCS,
-  TIED_DOCS,
-  TOP_K_DOCS,
   allDocs,
   buildIndex,
   ids,
@@ -25,6 +17,16 @@ import {
   run,
   scoreOf,
 } from './fixtures.js';
+
+// N=3, avgdl=(3+2+4)/3=3; df(cat)=1, df(dog)=2, df(bird)=2
+const CORE_DOCS: readonly string[] = [
+  'cat cat dog', // doc0: len=3, tf(cat)=2, tf(dog)=1
+  'dog bird', // doc1: len=2, tf(dog)=1, tf(bird)=1
+  'bird bird bird bird', // doc2: len=4, tf(bird)=4
+];
+
+const SAMPLE_DOCS: readonly string[] = ['cat dog', 'cat cat pad', 'dog'];
+const BASIC_DOCS: readonly string[] = ['cat dog', 'cat cat', 'dog'];
 
 describe('Domain Ranking', () => {
   describe('BM25 defaults', () => {
@@ -103,6 +105,7 @@ describe('Domain Ranking', () => {
 
     describe('score values', () => {
       test('should match the hand-computed BM25 value for a single term', () => {
+        // idf(cat) = ln(1 + 2.5/1.5) = ln(8/3); doc0 len=3=avgdl -> norm=1; tf=2 -> ln(8/3) * 2*2.2 / (2 + 1.2) = 1.34864
         const results = run(index, idSet(0), ['cat']);
 
         expect(results).toHaveLength(1);
@@ -111,6 +114,7 @@ describe('Domain Ranking', () => {
       });
 
       test('should match the hand-computed BM25 values for multiple terms', () => {
+        // idf(dog)=idf(bird)=ln(1+1.5/2.5)=ln(1.6)=0.470004; doc0: 0.470004*2.2/2.2; doc1: 2*0.470004*2.2/(1+1.2*0.75); doc2: 0.470004*4*2.2/(4+1.2*1.25)
         const results = run(index, allDocs(3), ['dog', 'bird']);
 
         expect(scoreOf(results, 0)).toBeCloseTo(0.47, 4);
@@ -123,12 +127,14 @@ describe('Domain Ranking', () => {
       });
 
       test('should match the hand-computed value for custom k1=2 and b=0.5 when doc length differs from average', () => {
+        // doc1 len=2, avgdl=3 -> norm = 0.5 + 0.5*(2/3) = 5/6; idf(dog)=ln(1.6); ln(1.6) * 1*(2+1) / (1 + 2*(5/6)) = 0.528754
         const results = run(index, idSet(1), ['dog'], { k1: 2, b: 0.5 });
 
         expect(results[0]!.score).toBeCloseTo(0.528754, 5);
       });
 
       test('should match the hand-computed value for b=1 with a document twice as long as average', () => {
+        // N=2, avgdl=10, doc0 len=20 -> norm=2; df(cat)=1 -> idf=ln(2); ln(2) * 2.2 / (1 + 1.2*2) = 0.448507
         const lengthIndex = buildIndex([['cat', ...repeat('pad', 19)], []]);
         const results = run(lengthIndex, idSet(0), ['cat'], { b: 1 });
 
@@ -136,7 +142,13 @@ describe('Domain Ranking', () => {
       });
 
       test('should compute document score as the sum of individual single-term scores', () => {
-        const ranker = new Bm25Ranker(buildIndex(SUM_DOCS));
+        const sumDocs = [
+          'cat cat dog pad',
+          'cat pad pad pad',
+          'dog dog dog pad',
+          'bird pad pad pad',
+        ];
+        const ranker = new Bm25Ranker(buildIndex(sumDocs));
         const catOnly = scoreOf(ranker.rank(idSet(0), ['cat']), 0);
         const dogOnly = scoreOf(ranker.rank(idSet(0), ['dog']), 0);
         const combined = scoreOf(ranker.rank(idSet(0), ['cat', 'dog']), 0);
@@ -178,6 +190,7 @@ describe('Domain Ranking', () => {
       });
 
       test('should saturate term frequency below the upper bound idf * (k1 + 1)', () => {
+        // N=1, df=1 -> idf = ln(1 + 0.5/1.5) = ln(4/3)
         const idfForSingleDoc = Math.log(4 / 3);
         const upperBound = idfForSingleDoc * (DEFAULT_K1 + 1);
         const [result] = run(buildIndex([repeat('cat', 10_000)]), idSet(0), ['cat']);
@@ -206,10 +219,13 @@ describe('Domain Ranking', () => {
         },
       );
 
-      test('should turn k1=0 into a binary match equal to idf regardless of tf or document length', () => {
+      test('should turn k1=0 into a binary match equal to idf', () => {
+        // With k1=0: tf*(0+1)/(tf+0) = 1, so score equals idf(dog) = ln(1 + 1.5/2.5) = ln(1.6) = 0.470004
         const results = run(index, idSet(1), ['dog'], { k1: 0 });
         expect(results[0]!.score).toBeCloseTo(0.470004, 5);
+      });
 
+      test('should give equal scores with k1=0 regardless of tf or document length', () => {
         const multiDocs = buildIndex([
           ['cat', 'pad'],
           [...repeat('cat', 5), 'pad'],
@@ -236,10 +252,15 @@ describe('Domain Ranking', () => {
         expect(results[1]!.score).toBeCloseTo(Math.log(1.2), 10);
       });
 
-      test('should tie equal-tf documents of different lengths when b=0 and fall back to DocId order', () => {
+      test('should tie equal-tf documents of different lengths in DocId order when b=0', () => {
         const lenIndex = buildIndex([['cat', ...repeat('pad', 9)], ['cat']]);
 
         expect(ids(run(lenIndex, allDocs(2), ['cat'], { b: 0 }))).toStrictEqual([0, 1]);
+      });
+
+      test('should rank shorter document ahead of longer equal-tf document under default b', () => {
+        const lenIndex = buildIndex([['cat', ...repeat('pad', 9)], ['cat']]);
+
         expect(ids(run(lenIndex, allDocs(2), ['cat']))).toStrictEqual([1, 0]);
       });
 
@@ -257,6 +278,14 @@ describe('Domain Ranking', () => {
     });
 
     describe('ordering', () => {
+      const orderSensitiveDocs = [
+        'alpha beta gamma',
+        'beta gamma pad',
+        'gamma pad pad',
+        'gamma pad pad',
+        'gamma pad pad',
+      ];
+
       test('should rank higher term frequency first when document lengths are equal', () => {
         const tfIndex = buildIndex(['cat pad pad pad', 'cat cat pad pad', 'cat cat cat pad']);
 
@@ -318,7 +347,7 @@ describe('Domain Ranking', () => {
       });
 
       test('should produce the same ranking and exact floating-point scores regardless of query term order', () => {
-        const ranker = new Bm25Ranker(buildIndex(ORDER_SENSITIVE_DOCS));
+        const ranker = new Bm25Ranker(buildIndex(orderSensitiveDocs));
         const forward = ranker.rank(allDocs(5), ['alpha', 'beta', 'gamma']);
         const backward = ranker.rank(allDocs(5), ['gamma', 'beta', 'alpha']);
 
@@ -335,7 +364,42 @@ describe('Domain Ranking', () => {
     });
 
     describe('Top-K', () => {
-      const topKIndex = buildIndex(TOP_K_DOCS);
+      const topKDocs = [
+        'cat pad pad pad pad',
+        'cat cat pad pad pad',
+        'cat cat cat pad pad',
+        'cat cat cat cat pad',
+        'cat cat cat cat cat',
+      ];
+      const tiedDocs = ['cat pad', 'cat pad', 'cat pad', 'cat pad'];
+      const docWithTf = (catCount: number, totalLength = 8): readonly string[] => [
+        ...repeat('cat', catCount),
+        ...repeat('pad', totalLength - catCount),
+      ];
+      const largeTopKDocs = [
+        docWithTf(5),
+        docWithTf(4),
+        docWithTf(1),
+        docWithTf(4),
+        docWithTf(5),
+        docWithTf(0),
+        docWithTf(3),
+        docWithTf(2),
+        docWithTf(6),
+        docWithTf(2),
+        docWithTf(6),
+        docWithTf(3),
+        docWithTf(1),
+        docWithTf(5),
+        docWithTf(0),
+        docWithTf(3),
+        docWithTf(2),
+        docWithTf(4),
+        docWithTf(1),
+        docWithTf(7),
+      ];
+
+      const topKIndex = buildIndex(topKDocs);
       const candidates = allDocs(5);
       const full = (): IScoredDocument[] => run(topKIndex, candidates, ['cat']);
 
@@ -383,7 +447,7 @@ describe('Domain Ranking', () => {
       });
 
       test('should keep DocId tie-break order under topK', () => {
-        const tied = buildIndex(TIED_DOCS);
+        const tied = buildIndex(tiedDocs);
         const top = run(tied, allDocs(4), ['cat'], undefined, 2);
 
         expect(ids(top)).toStrictEqual([0, 1]);
@@ -396,11 +460,11 @@ describe('Domain Ranking', () => {
       test.each([1, 2, 3, 5, 7, 10, 15])(
         'should match the first %i entries of full ranking on a 20-document collection with ties',
         (k) => {
-          const largeIndex = buildIndex(LARGE_TOP_K_DOCS);
+          const largeIndex = buildIndex(largeTopKDocs);
           const ranker = new Bm25Ranker(largeIndex);
-          const all = allDocs(LARGE_TOP_K_DOCS.length);
+          const all = allDocs(largeTopKDocs.length);
           const reversed = new Set(
-            Array.from({ length: LARGE_TOP_K_DOCS.length }, (_, i) => toDocId(19 - i)),
+            Array.from({ length: largeTopKDocs.length }, (_, i) => toDocId(19 - i)),
           );
           const expected = ranker.rank(all, ['cat']).slice(0, k);
 

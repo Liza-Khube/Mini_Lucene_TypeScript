@@ -236,28 +236,36 @@ describe('Application SearchEngine', () => {
       }
     });
 
-    test('should normalize trailing path separators when formatting indexed document sources', async () => {
-      const corpus = await createTempCorpus({
-        'sub/a.txt': 'alpha',
-      });
+    test.each([
+      {
+        label: 'platform separator',
+        formatInputDir: (dirPath: string) => `${dirPath}${sep}${sep}`,
+        formatExpectedSource: (dirPath: string) => join(dirPath, 'sub', 'a.txt'),
+      },
+      {
+        label: 'trailing forward slashes',
+        formatInputDir: (dirPath: string) => `${dirPath.replaceAll('\\', '/')}///`,
+        formatExpectedSource: (dirPath: string) => `${dirPath.replaceAll('\\', '/')}/sub/a.txt`,
+      },
+    ])(
+      'should normalize $label when formatting indexed document sources',
+      async ({ formatInputDir, formatExpectedSource }) => {
+        const corpus = await createTempCorpus({
+          'sub/a.txt': 'alpha',
+        });
 
-      try {
-        const engine = new SearchEngine();
+        try {
+          const engine = new SearchEngine();
+          await engine.index(formatInputDir(corpus.dirPath));
 
-        await engine.index(`${corpus.dirPath}${sep}${sep}`);
-        expect(engine.search('alpha').hits.map((hit) => hit.source)).toStrictEqual([
-          join(corpus.dirPath, 'sub', 'a.txt'),
-        ]);
-
-        const slashRoot = corpus.dirPath.replaceAll('\\', '/');
-        await engine.index(`${slashRoot}///`);
-        expect(engine.search('alpha').hits.map((hit) => hit.source)).toStrictEqual([
-          `${slashRoot}/sub/a.txt`,
-        ]);
-      } finally {
-        await corpus.cleanup();
-      }
-    });
+          expect(engine.search('alpha').hits.map((hit) => hit.source)).toStrictEqual([
+            formatExpectedSource(corpus.dirPath),
+          ]);
+        } finally {
+          await corpus.cleanup();
+        }
+      },
+    );
 
     test('should follow directory symlinks, break cycles, and skip broken symlinks', async () => {
       const corpus = await createTempCorpus({
@@ -296,7 +304,13 @@ describe('Application SearchEngine', () => {
   });
 
   describe('search behavior', () => {
-    test('should match readme.md people AND NOT soup scenario with ranks, scores, and positions', () => {
+    test('should match readme.md people AND NOT soup scenario with ranks, exact BM25 scores, and positions', () => {
+      // README_CORPUS indexed lengths: doc1=5, doc2=3, doc3=8 (tf=3), doc4=6 (tf=1) -> N=4, avgdl=22/4=5.5
+      // df(peopl)=3 -> idf = ln(1 + 1.5/3.5); score = idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / 5.5))
+      const idf = Math.log(1 + 1.5 / 3.5);
+      const doc3ExpectedScore = (idf * 3 * 2.2) / (3 + 1.2 * (0.25 + 0.75 * (8 / 5.5)));
+      const doc4ExpectedScore = (idf * 1 * 2.2) / (1 + 1.2 * (0.25 + 0.75 * (6 / 5.5)));
+
       const engine = new SearchEngine();
       engine.indexDocuments(README_CORPUS);
 
@@ -311,13 +325,14 @@ describe('Application SearchEngine', () => {
       const [first, second] = result.hits;
       expect(first!.rank).toBe(1);
       expect(first!.source).toBe('./docs/doc003.txt');
-      expect(first!.score).toBeGreaterThan(second!.score);
+      expect(first!.score).toBeCloseTo(doc3ExpectedScore, 10);
       expect(first!.matches).toStrictEqual([
         { term: 'people', indexedTerm: 'peopl', positions: [2, 5, 8] },
       ]);
 
       expect(second!.rank).toBe(2);
       expect(second!.source).toBe('./docs/doc004.txt');
+      expect(second!.score).toBeCloseTo(doc4ExpectedScore, 10);
       expect(second!.matches).toStrictEqual([
         { term: 'people', indexedTerm: 'peopl', positions: [2] },
       ]);
@@ -362,16 +377,23 @@ describe('Application SearchEngine', () => {
       ]);
     });
 
-    test('should handle pure NOT, double negation, and duplicate stemmed query terms cleanly', () => {
+    test('should return score 0 and empty matches for pure NOT queries', () => {
       const engine = new SearchEngine();
       engine.indexDocuments([
         { source: 'a.txt', rawText: 'cat' },
         { source: 'b.txt', rawText: 'dog' },
       ]);
 
-      const pureNot = engine.search('NOT cat');
-      expect(pureNot.hits).toStrictEqual([
+      expect(engine.search('NOT cat').hits).toStrictEqual([
         { rank: 1, docId: 1, source: 'b.txt', score: 0, matches: [] },
+      ]);
+    });
+
+    test('should treat double negation as a positive match in hits and matches', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'a.txt', rawText: 'cat' },
+        { source: 'b.txt', rawText: 'dog' },
       ]);
 
       const doubleNot = engine.search('NOT (cats AND NOT dogs)');
@@ -381,9 +403,13 @@ describe('Application SearchEngine', () => {
           matches: [{ term: 'dogs', indexedTerm: 'dog', positions: [1] }],
         },
       ]);
+    });
 
-      const repeatedStem = engine.search('cats AND cat');
-      expect(repeatedStem.hits[0]!.matches).toStrictEqual([
+    test('should deduplicate query terms that stem to the same indexed term while keeping first surface', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'a.txt', rawText: 'cat' }]);
+
+      expect(engine.search('cats AND cat').hits[0]!.matches).toStrictEqual([
         { term: 'cats', indexedTerm: 'cat', positions: [1] },
       ]);
     });
@@ -408,7 +434,7 @@ describe('Application SearchEngine', () => {
       ]);
     });
 
-    test('should respect defaultTopK, per-search topK, topK=0, and topK > totalHits', () => {
+    test('should cap hits at DEFAULT_TOP_K when topK is omitted', () => {
       const engine = new SearchEngine();
       engine.indexDocuments(RANKING_CORPUS);
 
@@ -416,90 +442,128 @@ describe('Application SearchEngine', () => {
       expect(defaultResult.totalHits).toBe(15);
       expect(defaultResult.hits).toHaveLength(DEFAULT_TOP_K);
       expect(defaultResult.hits.map((h) => h.rank)).toStrictEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-
-      const customDefaultEngine = new SearchEngine({ defaultTopK: 3 });
-      customDefaultEngine.indexDocuments(RANKING_CORPUS);
-      expect(customDefaultEngine.search('cat').hits).toHaveLength(3);
-      expect(customDefaultEngine.search('cat', { topK: 5 }).hits).toHaveLength(5);
-      expect(customDefaultEngine.search('cat', { topK: 100 }).hits).toHaveLength(15);
-
-      const zeroTopK = engine.search('cat', { topK: 0 });
-      expect(zeroTopK.totalHits).toBe(15);
-      expect(zeroTopK.hits).toStrictEqual([]);
     });
 
-    test('should apply configured BM25 options when scoring hits', () => {
-      const defaultEngine = new SearchEngine();
-      const binaryTfEngine = new SearchEngine({ bm25: { k1: 0, b: 0 } });
-      const docs: readonly IDocumentInput[] = [
+    test('should use configured defaultTopK when per-search topK is omitted', () => {
+      const engine = new SearchEngine({ defaultTopK: 3 });
+      engine.indexDocuments(RANKING_CORPUS);
+
+      expect(engine.search('cat').hits).toHaveLength(3);
+    });
+
+    test.each([
+      { topK: 5, expectedCount: 5 },
+      { topK: 100, expectedCount: 15 },
+      { topK: 0, expectedCount: 0 },
+    ])(
+      'should override defaultTopK with per-search topK=$topK (returning $expectedCount hits)',
+      ({ topK, expectedCount }) => {
+        const engine = new SearchEngine({ defaultTopK: 3 });
+        engine.indexDocuments(RANKING_CORPUS);
+
+        const result = engine.search('cat', { topK });
+        expect(result.totalHits).toBe(15);
+        expect(result.hits).toHaveLength(expectedCount);
+      },
+    );
+
+    test('should rank higher tf first with default BM25 options', () => {
+      // N=2, avgdl=4, df(cat)=2 -> idf = ln(1 + 0.5/2.5), both lengthNorm = 1 (tf=4 vs tf=1)
+      const idf = Math.log(1 + 0.5 / 2.5);
+      const engine = new SearchEngine();
+      engine.indexDocuments([
         { source: 'one.txt', rawText: 'cat pad pad pad' },
         { source: 'many.txt', rawText: 'cat cat cat cat' },
-      ];
+      ]);
 
-      defaultEngine.indexDocuments(docs);
-      binaryTfEngine.indexDocuments(docs);
-
-      const defaultHits = defaultEngine.search('cat').hits;
-      const binaryHits = binaryTfEngine.search('cat').hits;
-
-      expect(defaultHits[0]!.score).toBeGreaterThan(defaultHits[1]!.score);
-      expect(binaryHits[0]!.score).toBeCloseTo(binaryHits[1]!.score, 10);
-      expect(binaryHits.map((h) => h.source)).toStrictEqual(['many.txt', 'one.txt']);
+      const hits = engine.search('cat').hits;
+      expect(hits.map((h) => h.source)).toStrictEqual(['many.txt', 'one.txt']);
+      expect(hits[0]!.score).toBeCloseTo((idf * 4 * 2.2) / (4 + 1.2), 10);
+      expect(hits[1]!.score).toBeCloseTo((idf * 1 * 2.2) / (1 + 1.2), 10);
     });
 
-    test('should return empty-query and stop-words-only statuses instead of throwing', () => {
+    test('should give equal binary-match scores when bm25 has k1=0 and b=0', () => {
+      // With k1=0 and b=0, every matching doc scores exactly idf = ln(1 + 0.5/2.5)
+      const idf = Math.log(1 + 0.5 / 2.5);
+      const engine = new SearchEngine({ bm25: { k1: 0, b: 0 } });
+      engine.indexDocuments([
+        { source: 'one.txt', rawText: 'cat pad pad pad' },
+        { source: 'many.txt', rawText: 'cat cat cat cat' },
+      ]);
+
+      const hits = engine.search('cat').hits;
+      expect(hits.map((h) => h.source)).toStrictEqual(['many.txt', 'one.txt']);
+      expect(hits[0]!.score).toBeCloseTo(idf, 10);
+      expect(hits[1]!.score).toBeCloseTo(idf, 10);
+    });
+
+    test.each([
+      { query: '', status: 'empty-query' as const, message: 'Query is empty' },
+      { query: '   ', status: 'empty-query' as const, message: 'Query is empty' },
+      { query: '!!!', status: 'empty-query' as const, message: 'Query is empty' },
+      {
+        query: 'the',
+        status: 'stop-words-only' as const,
+        message: 'Query contains only stop words',
+      },
+      {
+        query: 'the AND of',
+        status: 'stop-words-only' as const,
+        message: 'Query contains only stop words',
+      },
+      {
+        query: 'NOT in',
+        status: 'stop-words-only' as const,
+        message: 'Query contains only stop words',
+      },
+    ])('should return $status status for $query instead of throwing', ({ query, status, message }) => {
+      const engine = new SearchEngine({ clock: () => 0 });
+      engine.indexDocuments(README_CORPUS);
+
+      expect(engine.search(query)).toStrictEqual({
+        query,
+        status,
+        message,
+        totalHits: 0,
+        hits: [],
+        durationMs: 0,
+      });
+    });
+
+    test('should ignore stop words mixed with positive terms in matches', () => {
       const engine = new SearchEngine();
       engine.indexDocuments(README_CORPUS);
 
-      for (const emptyQuery of ['', '   ', '!!!']) {
-        const result = engine.search(emptyQuery);
-        expect(result.status).toBe('empty-query');
-        expect(result.totalHits).toBe(0);
-        expect(result.hits).toStrictEqual([]);
-        expect(result.durationMs).toBeGreaterThanOrEqual(0);
-        if (result.status !== 'ok') {
-          expect(result.message).toMatch(/\S/);
-        }
-      }
-
-      for (const stopQuery of ['the', 'the AND of', 'NOT in']) {
-        const result = engine.search(stopQuery);
-        expect(result.status).toBe('stop-words-only');
-        expect(result.totalHits).toBe(0);
-        expect(result.hits).toStrictEqual([]);
-        expect(result.durationMs).toBeGreaterThanOrEqual(0);
-        if (result.status !== 'ok') {
-          expect(result.message).toMatch(/\S/);
-        }
-      }
-    });
-
-    test('should ignore stop words mixed with positive terms and skip negated phrases in matches', () => {
-      const readmeEngine = new SearchEngine();
-      readmeEngine.indexDocuments(README_CORPUS);
-
-      const mixedStopResult = readmeEngine.search('the AND people');
-      expect(mixedStopResult.status).toBe('ok');
-      expect(mixedStopResult.totalHits).toBe(3);
-      expect(mixedStopResult.hits[0]!.matches).toStrictEqual([
+      const result = engine.search('the AND people');
+      expect(result.status).toBe('ok');
+      expect(result.totalHits).toBe(3);
+      expect(result.hits[0]!.matches).toStrictEqual([
         { term: 'people', indexedTerm: 'peopl', positions: [2, 5, 8] },
       ]);
+    });
 
-      const negatedPhraseResult = readmeEngine.search('people AND NOT "warm soup"');
-      expect(negatedPhraseResult.status).toBe('ok');
-      expect(negatedPhraseResult.hits.map((h) => h.source)).toStrictEqual([
+    test('should exclude negated phrase terms from hit matches', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments(README_CORPUS);
+
+      const result = engine.search('people AND NOT "warm soup"');
+      expect(result.status).toBe('ok');
+      expect(result.hits.map((h) => h.source)).toStrictEqual([
         './docs/doc003.txt',
         './docs/doc004.txt',
       ]);
-      expect(negatedPhraseResult.hits[0]!.matches).toStrictEqual([
+      expect(result.hits[0]!.matches).toStrictEqual([
         { term: 'people', indexedTerm: 'peopl', positions: [2, 5, 8] },
       ]);
+    });
 
-      const phraseEngine = new SearchEngine();
-      phraseEngine.indexDocuments([{ source: 'match.txt', rawText: 'a brown pillow' }]);
-      const stopPhraseResult = phraseEngine.search('"a brown pillow"');
-      expect(stopPhraseResult.status).toBe('ok');
-      expect(stopPhraseResult.hits[0]!.matches).toStrictEqual([
+    test('should omit stop words inside positive phrases from hit matches while preserving positions', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: 'match.txt', rawText: 'a brown pillow' }]);
+
+      const result = engine.search('"a brown pillow"');
+      expect(result.status).toBe('ok');
+      expect(result.hits[0]!.matches).toStrictEqual([
         { term: 'brown', indexedTerm: 'brown', positions: [2] },
         { term: 'pillow', indexedTerm: 'pillow', positions: [3] },
       ]);

@@ -13,8 +13,7 @@ describe('Domain Ranking Errors', () => {
       expect(error).toBeInstanceOf(Error);
       expect(error).toBeInstanceOf(MissingDocumentError);
       expect(error.name).toBe('MissingDocumentError');
-      expect(error.message).toContain('42');
-      expect(error.message).toMatch(/\S/);
+      expect(error.message).toBe('Document with DocId 42 was not found in the index');
     });
 
     test.each([

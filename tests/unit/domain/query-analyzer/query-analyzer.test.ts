@@ -76,79 +76,73 @@ describe('Domain QueryAnalyzer', () => {
     });
 
     describe('boolean pruning', () => {
-      test('should drop stop-word operands from implicit and explicit AND', () => {
-        expect(analyze('people and soup')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'and',
-            left: { type: 'term', value: 'peopl', surface: 'people' },
-            right: { type: 'term', value: 'soup', surface: 'soup' },
+      test.each([
+        {
+          query: 'people and soup',
+          expected: {
+            kind: 'query' as const,
+            node: {
+              type: 'and' as const,
+              left: { type: 'term' as const, value: 'peopl', surface: 'people' },
+              right: { type: 'term' as const, value: 'soup', surface: 'soup' },
+            },
           },
-        });
-        expect(analyze('the AND cats')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'term',
-            value: 'cat',
-            surface: 'cats',
+        },
+        {
+          query: 'the AND cats',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'cat', surface: 'cats' },
           },
-        });
-        expect(analyze('cats AND of')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'term',
-            value: 'cat',
-            surface: 'cats',
+        },
+        {
+          query: 'cats AND of',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'cat', surface: 'cats' },
           },
-        });
+        },
+        {
+          query: 'the OR dogs',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'dog', surface: 'dogs' },
+          },
+        },
+        {
+          query: 'dogs OR in',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'dog', surface: 'dogs' },
+          },
+        },
+        {
+          query: 'NOT cats',
+          expected: {
+            kind: 'query' as const,
+            node: {
+              type: 'not' as const,
+              operand: { type: 'term' as const, value: 'cat', surface: 'cats' },
+            },
+          },
+        },
+        {
+          query: '(the AND of) OR (cats AND NOT in)',
+          expected: {
+            kind: 'query' as const,
+            node: { type: 'term' as const, value: 'cat', surface: 'cats' },
+          },
+        },
+      ])('should prune stop-word operands in "$query"', ({ query, expected }) => {
+        expect(analyze(query)).toStrictEqual(expected);
       });
 
-      test('should drop stop-word operands from OR', () => {
-        expect(analyze('the OR dogs')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'term',
-            value: 'dog',
-            surface: 'dogs',
-          },
-        });
-        expect(analyze('dogs OR in')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'term',
-            value: 'dog',
-            surface: 'dogs',
-          },
-        });
-      });
-
-      test('should return stop-words-only when all operands in AND or OR are stop words', () => {
-        expect(analyze('the AND of')).toStrictEqual({ kind: 'stop-words-only' });
-        expect(analyze('the OR of')).toStrictEqual({ kind: 'stop-words-only' });
-      });
-
-      test('should return stop-words-only for NOT when its operand vanishes, and preserve NOT otherwise', () => {
-        expect(analyze('NOT the')).toStrictEqual({ kind: 'stop-words-only' });
-        expect(analyze('NOT "the and of"')).toStrictEqual({ kind: 'stop-words-only' });
-        expect(analyze('NOT cats')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'not',
-            operand: { type: 'term', value: 'cat', surface: 'cats' },
-          },
-        });
-      });
-
-      test('should collapse nested expressions where entire subtrees are stop words', () => {
-        expect(analyze('(the AND of) OR (cats AND NOT in)')).toStrictEqual({
-          kind: 'query',
-          node: {
-            type: 'term',
-            value: 'cat',
-            surface: 'cats',
-          },
-        });
-      });
+      test.each(['the AND of', 'the OR of', 'NOT the', 'NOT "the and of"'])(
+        'should return stop-words-only when all operands vanish in %j',
+        (query) => {
+          expect(analyze(query)).toStrictEqual({ kind: 'stop-words-only' });
+        },
+      );
     });
   });
 });

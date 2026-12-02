@@ -18,7 +18,9 @@ describe('Application SearchEngine Errors', () => {
       expect(error).toBeInstanceOf(Error);
       expect(error).toBeInstanceOf(IndexNotInitializedError);
       expect(error.name).toBe('IndexNotInitializedError');
-      expect(error.message).toMatch(/\S/);
+      expect(error.message).toBe(
+        'Index is not initialized. Index a directory or document collection first.',
+      );
     });
 
     test('should be thrown by search and stats before any indexing occurs', () => {

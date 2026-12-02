@@ -50,71 +50,12 @@ export const INVALID_BM25_OPTIONS_CASES: readonly InvalidBm25OptionsCase[] = [
   },
 ];
 
-export const CORE_DOCS: readonly string[] = ['cat cat dog', 'dog bird', 'bird bird bird bird'];
-
-export const SUM_DOCS: readonly string[] = [
-  'cat cat dog pad',
-  'cat pad pad pad',
-  'dog dog dog pad',
-  'bird pad pad pad',
-];
-
-export const SAMPLE_DOCS: readonly string[] = ['cat dog', 'cat cat pad', 'dog'];
-
-export const BASIC_DOCS: readonly string[] = ['cat dog', 'cat cat', 'dog'];
-
-export const ORDER_SENSITIVE_DOCS: readonly string[] = [
-  'alpha beta gamma',
-  'beta gamma pad',
-  'gamma pad pad',
-  'gamma pad pad',
-  'gamma pad pad',
-];
-
-export const TOP_K_DOCS: readonly string[] = [
-  'cat pad pad pad pad',
-  'cat cat pad pad pad',
-  'cat cat cat pad pad',
-  'cat cat cat cat pad',
-  'cat cat cat cat cat',
-];
-
-export const TIED_DOCS: readonly string[] = ['cat pad', 'cat pad', 'cat pad', 'cat pad'];
-
 const words = (text: string): string[] => {
   const trimmed = text.trim();
   return trimmed === '' ? [] : trimmed.split(/\s+/);
 };
 
 export const repeat = (term: string, times: number): string[] => Array<string>(times).fill(term);
-
-const docWithTf = (catCount: number, totalLength = 8): readonly string[] => [
-  ...repeat('cat', catCount),
-  ...repeat('pad', totalLength - catCount),
-];
-
-export const LARGE_TOP_K_DOCS: readonly (readonly string[])[] = [
-  docWithTf(5),
-  docWithTf(4),
-  docWithTf(1),
-  docWithTf(4),
-  docWithTf(5),
-  docWithTf(0),
-  docWithTf(3),
-  docWithTf(2),
-  docWithTf(6),
-  docWithTf(2),
-  docWithTf(6),
-  docWithTf(3),
-  docWithTf(1),
-  docWithTf(5),
-  docWithTf(0),
-  docWithTf(3),
-  docWithTf(2),
-  docWithTf(4),
-  docWithTf(1),
-  docWithTf(7),
-];
 
 export function buildIndex(docs: readonly (string | readonly string[])[]): IScoringIndex {
   const tokenized = docs.map((doc) => (typeof doc === 'string' ? words(doc) : doc));
