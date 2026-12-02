@@ -1,9 +1,11 @@
-import { symlink } from 'node:fs/promises';
+import { readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
+  CorruptedIndexError,
   DuplicateSourceError,
   IndexDirectoryError,
+  IndexFileError,
   IndexNotInitializedError,
   ParseError,
   SearchEngine,
@@ -124,7 +126,11 @@ describe('Application SearchEngine Errors', () => {
           IndexDirectoryError,
         );
 
-        expect(engine.stats()).toStrictEqual({ documentCount: 1, termCount: 2 });
+        expect(engine.stats()).toStrictEqual({
+          documentCount: 1,
+          termCount: 2,
+          indexSizeBytes: expect.any(Number),
+        });
         expect(engine.search('kept').hits.map((hit) => hit.source)).toStrictEqual([
           join(corpus.dirPath, 'file.txt'),
         ]);
@@ -170,6 +176,235 @@ describe('Application SearchEngine Errors', () => {
         expect(caught).toHaveProperty('cause');
       } finally {
         await corpus.cleanup();
+      }
+    });
+  });
+
+  describe(IndexFileError.name, () => {
+    const catchAsync = async (promise: Promise<unknown>): Promise<unknown> => {
+      try {
+        await promise;
+      } catch (error: unknown) {
+        return error;
+      }
+      throw new Error('Expected promise to reject');
+    };
+
+    test('should be an Error subclass that stores filePath and optional cause', () => {
+      const cause = new Error('ENOENT');
+      const error = new IndexFileError('./docs.bin', 'Index file "./docs.bin" does not exist', {
+        cause,
+      });
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error).toBeInstanceOf(IndexFileError);
+      expect(error.name).toBe('IndexFileError');
+      expect(error.filePath).toBe('./docs.bin');
+      expect(error.message).toBe('Index file "./docs.bin" does not exist');
+      expect(error.cause).toBe(cause);
+    });
+
+    test('should throw IndexNotInitializedError from save before any indexing and create no file', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+
+        await expect(engine.save(filePath)).rejects.toThrow(IndexNotInitializedError);
+        expect(await readdir(temp.dirPath)).toStrictEqual([]);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test.each(['', '   ', '\t\n'])('should reject the empty file path %j for save and load', async (emptyPath) => {
+      const engine = new SearchEngine();
+      engine.indexDocuments(README_CORPUS);
+
+      for (const action of [() => engine.save(emptyPath), () => engine.load(emptyPath)]) {
+        const error = await catchAsync(action());
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          filePath: emptyPath,
+          message: 'Index file path must not be empty',
+        });
+      }
+    });
+
+    test('should throw IndexFileError when the file to load does not exist and stay uninitialized', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const missingFile = join(temp.dirPath, 'missing.bin');
+        const engine = new SearchEngine();
+
+        const error = await catchAsync(engine.load(missingFile));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          filePath: missingFile,
+          message: `Index file "${missingFile}" does not exist`,
+        });
+        expect(error).toHaveProperty('cause');
+        expect(engine.isIndexed).toBe(false);
+        expect(() => engine.stats()).toThrow(IndexNotInitializedError);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should throw IndexFileError when the path to load is a directory', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const engine = new SearchEngine();
+
+        const error = await catchAsync(engine.load(temp.dirPath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          message: `Path "${temp.dirPath}" is a directory, not an index file`,
+        });
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test.each([
+      {
+        name: 'a plain text file',
+        content: Buffer.from('people eat warm soup', 'utf8'),
+        detail: 'Corrupted index data: not a Mini-Lucene index file (bad magic number)',
+      },
+      {
+        name: 'an empty file',
+        content: Buffer.alloc(0),
+        detail: 'Corrupted index data: file is too short (0 bytes)',
+      },
+    ])('should wrap CorruptedIndexError into IndexFileError when loading $name', async ({ content, detail }) => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'not-an-index.bin');
+        await writeFile(filePath, content);
+        const engine = new SearchEngine();
+
+        const error = await catchAsync(engine.load(filePath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          filePath,
+          message: `Cannot load index file "${filePath}": ${detail}`,
+        });
+        expect((error as Error).cause).toBeInstanceOf(CorruptedIndexError);
+        expect(engine.isIndexed).toBe(false);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should reject a damaged index file and preserve the previous index atomically', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+        await engine.save(filePath);
+        const statsBefore = engine.stats();
+
+        const bytes = await readFile(filePath);
+        bytes[bytes.length >> 1] = bytes[bytes.length >> 1]! ^ 0xff;
+        await writeFile(filePath, bytes);
+
+        engine.indexDocuments([{ source: 'keep.txt', rawText: 'persistent knowledge' }]);
+        const error = await catchAsync(engine.load(filePath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect((error as Error).message).toBe(
+          `Cannot load index file "${filePath}": Corrupted index data: checksum mismatch`,
+        );
+        expect((error as Error).cause).toBeInstanceOf(CorruptedIndexError);
+        expect(engine.stats().documentCount).toBe(1);
+        expect(engine.stats()).not.toStrictEqual(statsBefore);
+        expect(engine.search('persistent').hits.map((hit) => hit.source)).toStrictEqual(['keep.txt']);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should reject a truncated index file', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+        await engine.save(filePath);
+        const bytes = await readFile(filePath);
+        await writeFile(filePath, bytes.subarray(0, bytes.length - 1));
+
+        const error = await catchAsync(new SearchEngine().load(filePath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect((error as Error).cause).toBeInstanceOf(CorruptedIndexError);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should throw IndexFileError when saving into a directory that does not exist', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'missing-dir', 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+
+        const error = await catchAsync(engine.save(filePath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          filePath,
+          message: `Directory for index file "${filePath}" does not exist`,
+        });
+        expect(error).toHaveProperty('cause');
+        expect(await readdir(temp.dirPath)).toStrictEqual([]);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should throw IndexFileError when saving to a path that is a directory and leave it untouched', async () => {
+      const temp = await createTempCorpus({ 'docs.bin/inner.txt': 'keep me' });
+      try {
+        const dirPath = join(temp.dirPath, 'docs.bin');
+        const engine = new SearchEngine();
+        engine.indexDocuments(README_CORPUS);
+
+        const error = await catchAsync(engine.save(dirPath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          filePath: dirPath,
+          message: `Path "${dirPath}" is a directory, not an index file`,
+        });
+        expect(await readdir(temp.dirPath)).toStrictEqual(['docs.bin']);
+        expect(await readFile(join(dirPath, 'inner.txt'), 'utf8')).toBe('keep me');
+        expect(engine.stats().documentCount).toBe(README_CORPUS.length);
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should wrap other file system errors into IndexFileError with cause', async () => {
+      const invalidPath = 'invalid\0path.bin';
+      const engine = new SearchEngine();
+      engine.indexDocuments(README_CORPUS);
+
+      for (const [action, prefix] of [
+        [() => engine.save(invalidPath), 'Cannot write index file'],
+        [() => engine.load(invalidPath), 'Cannot read index file'],
+      ] as const) {
+        const error = await catchAsync(action());
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({ filePath: invalidPath });
+        expect((error as Error).message.startsWith(`${prefix} "${invalidPath}": `)).toBe(true);
+        expect(error).toHaveProperty('cause');
       }
     });
   });
@@ -253,7 +488,11 @@ describe('Application SearchEngine Errors', () => {
         ]),
       ).toThrow(DuplicateSourceError);
 
-      expect(engine.stats()).toStrictEqual({ documentCount: 1, termCount: 2 });
+      expect(engine.stats()).toStrictEqual({
+        documentCount: 1,
+        termCount: 2,
+        indexSizeBytes: expect.any(Number),
+      });
       expect(engine.search('persistent').hits.map((hit) => hit.source)).toStrictEqual(['keep.txt']);
     });
   });
