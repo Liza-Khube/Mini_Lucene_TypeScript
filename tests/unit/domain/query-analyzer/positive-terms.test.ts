@@ -58,6 +58,7 @@ describe('Domain QueryAnalyzer', () => {
     describe('terms and phrases', () => {
       test.each([
         { name: 'single stemmed term', query: 'cats', expected: [pos('cat', 'cats')] },
+        { name: 'fuzzy term', query: 'catt~', expected: [pos('catt', 'catt')] },
         {
           name: 'simple phrase',
           query: '"brown pillows"',
@@ -119,6 +120,7 @@ describe('Domain QueryAnalyzer', () => {
     describe('NOT and negation parity', () => {
       test.each([
         { query: 'NOT soup', expected: [] },
+        { query: 'NOT catt~', expected: [] },
         { query: 'NOT "brown pillow"', expected: [] },
         { query: 'people AND NOT soup', expected: [pos('peopl', 'people')] },
         { query: 'NOT soup AND people', expected: [pos('peopl', 'people')] },
