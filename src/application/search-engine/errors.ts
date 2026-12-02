@@ -5,6 +5,16 @@ export class IndexNotInitializedError extends Error {
   }
 }
 
+export class IndexFileError extends Error {
+  readonly filePath: string;
+
+  constructor(filePath: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'IndexFileError';
+    this.filePath = filePath;
+  }
+}
+
 export class IndexDirectoryError extends Error {
   readonly directoryPath: string;
 

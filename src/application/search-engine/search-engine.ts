@@ -18,13 +18,21 @@ import {
   type IScoredDocument,
 } from '../../domain/ranking/public-api.js';
 import { TextAnalyzer } from '../../domain/text-analyzer/public-api.js';
+import {
+  CorruptedIndexError,
+  deserializeIndex,
+  serializeIndex,
+} from '../../infrastructure/serialization/public-api.js';
 import { compareUtf16CodeUnits, loadDocumentsFromDirectory } from './document-loader.js';
-import { IndexNotInitializedError } from './errors.js';
+import { IndexFileError, IndexNotInitializedError } from './errors.js';
 import { expandFuzzyTerms } from './fuzzy-expansion.js';
+import { readIndexFile, writeIndexFile } from './index-file.js';
 import { collectTermMatches } from './term-matches.js';
 import type {
   IDocumentInput,
+  IIndexLoadResult,
   IIndexResult,
+  IIndexSaveResult,
   IIndexStats,
   IIndexSummary,
   ISearchEngine,
@@ -43,6 +51,7 @@ interface IEngineState {
   readonly index: InvertedIndex;
   readonly executor: QueryExecutor;
   readonly ranker: Bm25Ranker;
+  serializedSize: number | null;
 }
 
 function elapsedMs(startTime: number, clock: () => number): number {
@@ -158,11 +167,53 @@ export class SearchEngine implements ISearchEngine {
     };
   }
 
-  stats(): IIndexStats {
-    const { index } = this.requireState();
+  async save(filePath: string): Promise<IIndexSaveResult> {
+    const state = this.requireState();
+    const startTime = this.clock();
+    const bytes = serializeIndex(state.index);
+    state.serializedSize = bytes.length;
+    await writeIndexFile(filePath, bytes);
+
+    return {
+      byteLength: bytes.length,
+      durationMs: elapsedMs(startTime, this.clock),
+    };
+  }
+
+  async load(filePath: string): Promise<IIndexLoadResult> {
+    const startTime = this.clock();
+    const bytes = await readIndexFile(filePath);
+
+    let index: InvertedIndex;
+    try {
+      index = deserializeIndex(bytes);
+    } catch (error: unknown) {
+      if (error instanceof CorruptedIndexError) {
+        throw new IndexFileError(filePath, `Cannot load index file "${filePath}": ${error.message}`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+
+    const nextState = this.createState(index, bytes.length);
+    this.state = nextState;
+
     return {
       documentCount: index.documentCount,
       termCount: index.termCount,
+      byteLength: bytes.length,
+      durationMs: elapsedMs(startTime, this.clock),
+    };
+  }
+
+  stats(): IIndexStats {
+    const state = this.requireState();
+    state.serializedSize ??= serializeIndex(state.index).length;
+    return {
+      documentCount: state.index.documentCount,
+      termCount: state.index.termCount,
+      indexSizeBytes: state.serializedSize,
     };
   }
 
@@ -180,6 +231,10 @@ export class SearchEngine implements ISearchEngine {
       index.addDocument(doc.source, tokens);
     }
 
+    return this.createState(index, null);
+  }
+
+  private createState(index: InvertedIndex, serializedSize: number | null): IEngineState {
     if (invariantChecksEnabled()) {
       assertIndexConsistent(index);
     }
@@ -188,6 +243,7 @@ export class SearchEngine implements ISearchEngine {
       index,
       executor: new QueryExecutor(index),
       ranker: new Bm25Ranker(index, this.bm25Options),
+      serializedSize,
     };
   }
 
