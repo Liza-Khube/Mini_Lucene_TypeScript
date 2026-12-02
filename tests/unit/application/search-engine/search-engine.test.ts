@@ -625,5 +625,23 @@ describe('Application SearchEngine', () => {
       expect(result.totalHits).toBe(0);
       expect(result.hits).toStrictEqual([]);
     });
+
+    test('should index and search Object.prototype property names without dictionary collisions', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'proto.txt', rawText: 'constructor __proto__ toString valueOf hasOwnProperty' },
+        { source: 'plain.txt', rawText: 'ordinary document' },
+      ]);
+
+      const result = engine.search('constructor toString valueOf hasOwnProperty');
+      expect(result.status).toBe('ok');
+      expect(result.hits.map((h) => h.source)).toStrictEqual(['proto.txt']);
+      expect(result.hits[0]!.matches.map((m) => m.term)).toStrictEqual([
+        'constructor',
+        'tostring',
+        'valueof',
+        'hasownproperty',
+      ]);
+    });
   });
 });

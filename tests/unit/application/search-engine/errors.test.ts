@@ -29,6 +29,26 @@ describe('Application SearchEngine Errors', () => {
       expect(() => engine.search('people')).toThrow(IndexNotInitializedError);
       expect(() => engine.stats()).toThrow(IndexNotInitializedError);
     });
+
+    test('should keep the engine uninitialized if the initial index() call fails', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const missingDir = join(temp.dirPath, 'does-not-exist');
+        const engine = new SearchEngine();
+
+        await expect(engine.index(missingDir)).rejects.toThrow(IndexDirectoryError);
+
+        expect(engine.isIndexed).toBe(false);
+        expect(() => engine.search('cat')).toThrow(
+          'Index is not initialized. Index a directory or document collection first.',
+        );
+        expect(() => engine.stats()).toThrow(
+          'Index is not initialized. Index a directory or document collection first.',
+        );
+      } finally {
+        await temp.cleanup();
+      }
+    });
   });
 
   describe(IndexDirectoryError.name, () => {

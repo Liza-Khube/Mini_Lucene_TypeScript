@@ -252,6 +252,20 @@ describe('Domain Ranking', () => {
         expect(results[1]!.score).toBeCloseTo(Math.log(1.2), 10);
       });
 
+      test('should keep scores finite with k1=0 and b=1 when an empty document has length 0 and tf 0', () => {
+        // N=2, avgdl=1, doc0 len=0 -> lengthNorm = 1 - 1 + 1*(0/1) = 0; tf=0 must still yield 0 (no 0/0)
+        // doc1 len=2, df(cat)=1 -> idf = ln(1 + 1.5/1.5) = ln(2)
+        const sparseIndex = buildIndex(['', 'cat dog']);
+        const ranker = new Bm25Ranker(sparseIndex, { k1: 0, b: 1 });
+        const results = ranker.rank(allDocs(2), ['cat']);
+
+        expect(ids(results)).toStrictEqual([1, 0]);
+        expect(Number.isFinite(results[0]!.score)).toBe(true);
+        expect(Number.isFinite(results[1]!.score)).toBe(true);
+        expect(results[0]!.score).toBeCloseTo(Math.log(2), 10);
+        expect(results[1]!.score).toBe(0);
+      });
+
       test('should tie equal-tf documents of different lengths in DocId order when b=0', () => {
         const lenIndex = buildIndex([['cat', ...repeat('pad', 9)], ['cat']]);
 
