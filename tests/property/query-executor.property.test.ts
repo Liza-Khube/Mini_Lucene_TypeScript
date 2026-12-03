@@ -211,6 +211,33 @@ const collectionArb: fc.Arbitrary<Array<{ source: string; rawText: string }>> = 
     })),
   );
 
+function expectNaiveMatches(
+  engine: SearchEngine,
+  docs: ReadonlyArray<{ readonly rawText: string }>,
+  spec: SpecNode,
+): void {
+  const docsTokens = docs.map((d) => tokenize(d.rawText));
+  const expected = evaluateNaive(spec, docsTokens);
+
+  for (const query of [renderFull(spec), renderMinimal(spec)]) {
+    const result = engine.search(query, { topK: docs.length + 1 });
+
+    if (expected === 'vanished') {
+      expect(result.status).toBe('stop-words-only');
+      expect(result.totalHits).toBe(0);
+    } else {
+      expect(result.status).toBe('ok');
+      const expectedDocIds = expected
+        .map((matched, idx) => (matched ? idx : -1))
+        .filter((idx) => idx >= 0);
+      const actualDocIds = result.hits.map((h) => Number(h.docId)).sort((a, b) => a - b);
+
+      expect(result.totalHits).toBe(expectedDocIds.length);
+      expect(actualDocIds).toStrictEqual(expectedDocIds);
+    }
+  }
+}
+
 describe('Property QueryExecutor', () => {
   test('matches naive document-by-document evaluation for full and minimal parenthesization', () => {
     fc.assert(
@@ -218,27 +245,46 @@ describe('Property QueryExecutor', () => {
         const engine = new SearchEngine({ clock: () => 0 });
         engine.indexDocuments(docs);
 
-        const docsTokens = docs.map((d) => tokenize(d.rawText));
-        const expected = evaluateNaive(spec, docsTokens);
-
-        for (const query of [renderFull(spec), renderMinimal(spec)]) {
-          const result = engine.search(query, { topK: docs.length + 1 });
-
-          if (expected === 'vanished') {
-            expect(result.status).toBe('stop-words-only');
-            expect(result.totalHits).toBe(0);
-          } else {
-            expect(result.status).toBe('ok');
-            const expectedDocIds = expected
-              .map((matched, idx) => (matched ? idx : -1))
-              .filter((idx) => idx >= 0);
-            const actualDocIds = result.hits.map((h) => Number(h.docId)).sort((a, b) => a - b);
-
-            expect(result.totalHits).toBe(expectedDocIds.length);
-            expect(actualDocIds).toStrictEqual(expectedDocIds);
-          }
-        }
+        expectNaiveMatches(engine, docs, spec);
       }),
+      FC_ENGINE_PARAMS,
+    );
+  });
+
+  test('matches naive evaluation on an index of several segments with deleted documents', () => {
+    fc.assert(
+      fc.property(
+        collectionArb,
+        specNodeArb,
+        fc.array(fc.nat(), { minLength: 1, maxLength: 4 }),
+        (docs, spec, cuts) => {
+          const engine = new SearchEngine({ clock: () => 0, mergePolicy: { mergeFactor: 2 } });
+          const bounds = [...new Set([0, ...cuts.map((cut) => cut % docs.length), docs.length])].sort(
+            (a, b) => a - b,
+          );
+          const deleted: string[] = [];
+
+          for (let i = 0; i + 1 < bounds.length; i += 1) {
+            const extra = {
+              source: `deleted-${i}.txt`,
+              rawText: docs[(bounds[i]! + 1) % docs.length]!.rawText,
+            };
+            deleted.push(extra.source);
+            const batchDocs = [...docs.slice(bounds[i], bounds[i + 1]), extra];
+            if (i === 0) {
+              engine.indexDocuments(batchDocs);
+            } else {
+              engine.addDocuments(batchDocs);
+            }
+          }
+          for (const source of deleted) {
+            expect(engine.delete(source)).toBe(true);
+          }
+
+          expect(engine.stats().documentCount).toBe(docs.length);
+          expectNaiveMatches(engine, docs, spec);
+        },
+      ),
       FC_ENGINE_PARAMS,
     );
   });

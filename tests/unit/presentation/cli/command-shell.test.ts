@@ -5,13 +5,16 @@ import { toDocId } from '../../../../src/data/inverted-index/public-api.js';
 import { CommandShell } from '../../../../src/presentation/cli/public-api.js';
 
 const EXPECTED_HELP_OUTPUT = [
-  'index <path>    read all .txt files in the folder, index them and display statistics',
-  'search <query>  execute the query and return the top-K results',
-  'save <file>     save the current index to a binary file',
-  'load <file>     load the index from a binary file instead of the current one',
-  'stats           return the number of documents, terms and the index size',
-  'help            show available commands',
-  'exit            exit the app',
+  'index <path>     read all .txt files in the folder, index them and display statistics',
+  'add <path>       add a .txt file or all .txt files in the folder without rebuilding the index',
+  'delete <source>  delete the document with this source from the index',
+  'merge            merge all segments and remove deleted documents',
+  'search <query>   execute the query and return the top-K results',
+  'save <file>      save the current index to a binary file',
+  'load <file>      load the index from a binary file instead of the current one',
+  'stats            return the number of documents, terms, segments and the index size',
+  'help             show available commands',
+  'exit             exit the app',
 ].join('\n');
 
 const SESSION_PREFIX = 'Mini-Lucene Search Engine\n> ';
@@ -49,10 +52,32 @@ function createMockEngine(overrides: Partial<ISearchEngine> = {}): ISearchEngine
       byteLength: 11,
       durationMs: 0,
     })),
+    add: vi.fn(async () => ({
+      addedCount: 0,
+      documentCount: 0,
+      termCount: 0,
+      durationMs: 0,
+      skippedFiles: [],
+    })),
+    addDocuments: vi.fn(() => ({
+      addedCount: 0,
+      documentCount: 0,
+      termCount: 0,
+      durationMs: 0,
+    })),
+    delete: vi.fn(() => false),
+    merge: vi.fn(() => ({
+      segmentCount: 0,
+      documentCount: 0,
+      termCount: 0,
+      durationMs: 0,
+    })),
     stats: vi.fn(() => ({
       documentCount: 0,
       termCount: 0,
-      indexSizeBytes: 11,
+      indexSizeBytes: 10,
+      segmentCount: 0,
+      deletedCount: 0,
     })),
     ...overrides,
   };
@@ -147,10 +172,16 @@ describe('Presentation CommandShell', () => {
 
     test('should recognize uppercase STATS case-insensitively', async () => {
       const engine = createMockEngine({
-        stats: vi.fn(() => ({ documentCount: 2, termCount: 5, indexSizeBytes: 64 })),
+        stats: vi.fn(() => ({
+          documentCount: 2,
+          termCount: 5,
+          indexSizeBytes: 64,
+          segmentCount: 1,
+          deletedCount: 0,
+        })),
       });
       expect(await runSingleCommand('STATS', engine)).toBe(
-        'Documents: 2\nUnique terms: 5\nIndex size: 64 bytes\n',
+        'Documents: 2\nUnique terms: 5\nIndex size: 64 bytes\nSegments: 1\nDeleted documents: 0\n',
       );
     });
 
@@ -224,6 +255,8 @@ describe('Presentation CommandShell', () => {
       ['search', 'Usage: search <query>\n'],
       ['save', 'Usage: save <file>\n'],
       ['load', 'Usage: load <file>\n'],
+      ['add', 'Usage: add <path>\n'],
+      ['delete', 'Usage: delete <source>\n'],
     ])('should show usage and not execute when "%s" has no arguments', async (name, expected) => {
       const engine = createMockEngine();
       const output = await runSingleCommand(name, engine);
@@ -232,15 +265,18 @@ describe('Presentation CommandShell', () => {
       expect(engine.search).not.toHaveBeenCalled();
       expect(engine.save).not.toHaveBeenCalled();
       expect(engine.load).not.toHaveBeenCalled();
+      expect(engine.add).not.toHaveBeenCalled();
+      expect(engine.delete).not.toHaveBeenCalled();
     });
 
-    test.each(['stats', 'help', 'exit'])(
+    test.each(['stats', 'help', 'exit', 'merge'])(
       'should show usage and not execute when "%s" has extra arguments',
       async (name) => {
         const engine = createMockEngine();
         const output = await runSingleCommand(`${name} extra`, engine);
         expect(output).toBe(`Usage: ${name}\n`);
         expect(engine.stats).not.toHaveBeenCalled();
+        expect(engine.merge).not.toHaveBeenCalled();
       },
     );
   });
@@ -467,12 +503,114 @@ describe('Presentation CommandShell', () => {
           documentCount: 150,
           termCount: 4250,
           indexSizeBytes: 52_314,
+          segmentCount: 3,
+          deletedCount: 7,
         })),
       });
 
       const output = await runSingleCommand('stats', engine);
       expect(engine.stats).toHaveBeenCalledTimes(1);
-      expect(output).toBe('Documents: 150\nUnique terms: 4250\nIndex size: 52314 bytes\n');
+      expect(output).toBe(
+        'Documents: 150\nUnique terms: 4250\nIndex size: 52314 bytes\nSegments: 3\nDeleted documents: 7\n',
+      );
+    });
+  });
+
+  describe('add command', () => {
+    test('should add documents and print a plural summary', async () => {
+      const engine = createMockEngine({
+        add: vi.fn(async () => ({
+          addedCount: 3,
+          documentCount: 153,
+          termCount: 4300,
+          durationMs: 12.25,
+          skippedFiles: [],
+        })),
+      });
+
+      const output = await runSingleCommand('add ./New Docs', engine);
+
+      expect(engine.add).toHaveBeenCalledWith('./New Docs');
+      expect(output).toBe(
+        'Added 3 documents; the index has 153 documents, 4300 unique terms (12.3 ms)\n',
+      );
+    });
+
+    test('should print skipped file warnings and singular labels', async () => {
+      const engine = createMockEngine({
+        add: vi.fn(async () => ({
+          addedCount: 1,
+          documentCount: 1,
+          termCount: 1,
+          durationMs: 0.5,
+          skippedFiles: [
+            {
+              path: './new/notes.md',
+              reason: 'Unsupported file format (only .txt files are supported)',
+            },
+          ],
+        })),
+      });
+
+      expect(await runSingleCommand('add ./new', engine)).toBe(
+        'Warning: skipped ./new/notes.md: Unsupported file format (only .txt files are supported)\n' +
+          'Added 1 document; the index has 1 document, 1 unique term (0.5 ms)\n',
+      );
+    });
+
+    test('should print the add error with Error prefix and keep running', async () => {
+      const engine = createMockEngine({
+        add: vi.fn(async () => {
+          throw new Error('Path "missing" does not exist');
+        }),
+      });
+
+      const output = await runSession(['add missing', 'stats', 'exit'], engine);
+
+      expect(output).toContain('Error: Path "missing" does not exist\n');
+      expect(engine.stats).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('delete command', () => {
+    test('should delete the document and confirm it', async () => {
+      const engine = createMockEngine({ delete: vi.fn(() => true) });
+
+      const output = await runSingleCommand('delete ./docs/My File.txt', engine);
+
+      expect(engine.delete).toHaveBeenCalledWith('./docs/My File.txt');
+      expect(output).toBe('Deleted ./docs/My File.txt\n');
+    });
+
+    test('should report a source that is not in the index', async () => {
+      const engine = createMockEngine({ delete: vi.fn(() => false) });
+
+      expect(await runSingleCommand('DELETE ./docs/Missing.txt', engine)).toBe(
+        'Document "./docs/Missing.txt" is not in the index\n',
+      );
+    });
+  });
+
+  describe('merge command', () => {
+    test('should merge and print a summary with plural labels', async () => {
+      const engine = createMockEngine({
+        merge: vi.fn(() => ({ segmentCount: 0, documentCount: 0, termCount: 0, durationMs: 1 })),
+      });
+
+      expect(await runSingleCommand('merge', engine)).toBe(
+        'Merged into 0 segments: 0 documents, 0 unique terms (1.0 ms)\n',
+      );
+      expect(engine.merge).toHaveBeenCalledTimes(1);
+    });
+
+    test('should print singular labels for one segment, document and term', async () => {
+      const engine = createMockEngine({
+        merge: vi.fn(() => ({ segmentCount: 1, documentCount: 1, termCount: 1, durationMs: 0.25 })),
+      });
+
+      expect(await runSingleCommand('merge', engine)).toBe(
+        'Merged into 1 segment: 1 document, 1 unique term (0.3 ms)\n',
+      );
     });
   });
 
@@ -556,7 +694,7 @@ describe('Presentation CommandShell', () => {
       const output = await runSession(['load missing.bin', 'stats', 'exit'], engine);
 
       expect(output).toContain('Error: Index file "missing.bin" does not exist\n');
-      expect(output).toContain('Documents: 0\nUnique terms: 0\nIndex size: 11 bytes\n');
+      expect(output).toContain('Documents: 0\nUnique terms: 0\nIndex size: 10 bytes\n');
     });
   });
 
@@ -628,6 +766,8 @@ describe('Presentation CommandShell', () => {
           documentCount: 3,
           termCount: 10,
           indexSizeBytes: 96,
+          segmentCount: 1,
+          deletedCount: 0,
         })),
       });
 
