@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -64,6 +64,12 @@ async function runReplSession(
   return transcript;
 }
 
+const responsesOf = (transcript: string): string[] => transcript.split(/^> /m).slice(1);
+
+const UNSUPPORTED = 'Unsupported file format (only .txt files are supported)';
+const NOT_INITIALIZED =
+  'Error: Index is not initialized. Index a directory or document collection first.\n';
+
 describe('E2E CLI REPL with real SearchEngine', () => {
   test('basic search workflow: index, stats, boolean/phrase queries, stemming, stop-word gaps, and empty results', async () => {
     const corpus = await createDiskCorpus({
@@ -104,6 +110,8 @@ describe('E2E CLI REPL with real SearchEngine', () => {
         '> Documents: 4',
         'Unique terms: 8',
         `Index size: ${engine.stats().indexSizeBytes} bytes`,
+        'Segments: 1',
+        'Deleted documents: 0',
         '> Found 3 documents in 1.0 ms',
         `1. ${doc1} score=0.41`,
         '"pillow" - position 4',
@@ -262,7 +270,7 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       ]);
 
       const indexSize = (await stat(indexFile)).size;
-      const statsBlock = `Documents: 5\nUnique terms: 10\nIndex size: ${indexSize} bytes\n`;
+      const statsBlock = `Documents: 5\nUnique terms: 10\nIndex size: ${indexSize} bytes\nSegments: 1\nDeleted documents: 0\n`;
       expect(firstSession).toContain(`> Indexed 5 documents, 10 unique terms (1.0 ms)\n> ${statsBlock}`);
       expect(firstSession).toContain(`> Saved to ${indexFile}\n`);
       expect(secondSession).toContain(
@@ -340,6 +348,167 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       expect(output).toContain(`${doc2} score=`);
       expect(output).toContain(`${doc4} score=`);
       expect(output).not.toContain('doc3.txt');
+      expect(output.endsWith('> \nExiting...\n')).toBe(true);
+    } finally {
+      await corpus.cleanup();
+    }
+  });
+
+  test('incremental updates workflow: add a folder and a file, delete, merge, save and load give the same results as a fresh index', async () => {
+    const corpus = await createDiskCorpus({
+      'base/doc1.txt': 'a brown and pillow',
+      'base/doc2.txt': 'brown pillow soft',
+      'extra/doc3.txt': 'people gather and people love pillows',
+      'extra/notes.md': 'ignored markdown file',
+      'single/doc4.txt': 'warm soup',
+    });
+    const baseDir = join(corpus.dirPath, 'base');
+    const extraDir = join(corpus.dirPath, 'extra');
+    const doc1 = join(baseDir, 'doc1.txt');
+    const doc2 = join(baseDir, 'doc2.txt');
+    const doc3 = join(extraDir, 'doc3.txt');
+    const doc4 = join(corpus.dirPath, 'single', 'doc4.txt');
+    const notes = join(extraDir, 'notes.md');
+    const indexFile = join(corpus.dirPath, 'updated.bin');
+    const query = 'search pillow OR soup';
+
+    try {
+      let tick = 0;
+      const engine = new SearchEngine({ clock: () => (tick += 1) });
+      const updated = responsesOf(
+        await runReplSession(engine, [
+          `index ${baseDir}`,
+          'search pillow',
+          `add ${extraDir}`,
+          'search pillow',
+          `add ${doc4}`,
+          `add ${extraDir}`,
+          `delete ${doc2}`,
+          `delete ${doc2}`,
+          'stats',
+          query,
+          'merge',
+          'stats',
+          query,
+          `save ${indexFile}`,
+          'exit',
+        ]),
+      );
+
+      expect(updated[0]).toBe('Indexed 2 documents, 3 unique terms (1.0 ms)\n');
+      expect(updated[1]).toMatch(/^Found 2 documents in 1\.0 ms\n/);
+      expect(updated[2]).toBe(
+        `Warning: skipped ${notes}: ${UNSUPPORTED}\n` +
+          'Added 1 document; the index has 3 documents, 6 unique terms (1.0 ms)\n',
+      );
+      expect(updated[3]).toMatch(/^Found 3 documents in 1\.0 ms\n/);
+      expect(updated[3]).toContain(`${doc3} score=`);
+      expect(updated[4]).toBe('Added 1 document; the index has 4 documents, 8 unique terms (1.0 ms)\n');
+      expect(updated[5]).toBe(`Error: Document source "${doc3}" is already indexed\n`);
+      expect(updated[6]).toBe(`Deleted ${doc2}\n`);
+      expect(updated[7]).toBe(`Document "${doc2}" is not in the index\n`);
+      expect(updated[8]).toMatch(
+        /^Documents: 3\nUnique terms: 7\nIndex size: \d+ bytes\nSegments: 3\nDeleted documents: 1\n$/,
+      );
+      expect(updated[9]).toMatch(/^Found 3 documents in 1\.0 ms\n/);
+      expect(updated[9]).not.toContain(doc2);
+      expect(updated[10]).toBe('Merged into 1 segment: 3 documents, 7 unique terms (1.0 ms)\n');
+      expect(updated[11]).toMatch(
+        /^Documents: 3\nUnique terms: 7\nIndex size: \d+ bytes\nSegments: 1\nDeleted documents: 0\n$/,
+      );
+      expect(updated[12]).toBe(updated[9]);
+      expect(updated[13]).toBe(`Saved to ${indexFile}\n`);
+
+      let tickLoaded = 0;
+      const loaded = responsesOf(
+        await runReplSession(new SearchEngine({ clock: () => (tickLoaded += 1) }), [
+          `load ${indexFile}`,
+          'stats',
+          query,
+          'exit',
+        ]),
+      );
+
+      expect(loaded[0]).toBe(`Loaded 3 documents, 7 unique terms from ${indexFile} (1.0 ms)\n`);
+      expect(loaded[1]).toBe(updated[11]);
+      expect(loaded[2]).toBe(updated[9]);
+
+      await unlink(doc2);
+      let tickFresh = 0;
+      const fresh = responsesOf(
+        await runReplSession(new SearchEngine({ clock: () => (tickFresh += 1) }), [
+          `index ${corpus.dirPath}`,
+          'stats',
+          query,
+          'exit',
+        ]),
+      );
+
+      expect(fresh[0]).toContain('Indexed 3 documents, 7 unique terms (1.0 ms)\n');
+      expect(fresh[1]).toBe(updated[11]);
+      expect(fresh[2]).toBe(updated[9]);
+      expect(fresh[2]).toContain(`${doc1} score=`);
+      expect(fresh[2]).toContain(`${doc4} score=`);
+    } finally {
+      await corpus.cleanup();
+    }
+  });
+
+  test('incremental update errors: add, delete and merge before indexing, usage errors, a missing path, a folder without .txt files and an unsupported file', async () => {
+    const corpus = await createDiskCorpus({
+      'base/a.txt': 'people enjoy search',
+      'empty/notes.md': 'ignored markdown file',
+      'readme.md': 'ignored markdown file',
+    });
+    const baseDir = join(corpus.dirPath, 'base');
+    const docA = join(baseDir, 'a.txt');
+    const emptyDir = join(corpus.dirPath, 'empty');
+    const emptyNotes = join(emptyDir, 'notes.md');
+    const readme = join(corpus.dirPath, 'readme.md');
+    const missing = join(corpus.dirPath, 'missing.txt');
+
+    try {
+      let tick = 0;
+      const engine = new SearchEngine({ clock: () => (tick += 1) });
+      const output = await runReplSession(engine, [
+        `add ${baseDir}`,
+        `delete ${docA}`,
+        'merge',
+        'add',
+        'delete',
+        'merge now',
+        `index ${baseDir}`,
+        `add ${missing}`,
+        `add ${emptyDir}`,
+        `add ${readme}`,
+        `delete ${missing}`,
+        'merge',
+        'stats',
+        'search people',
+        'exit',
+      ]);
+      const responses = responsesOf(output);
+
+      expect(responses.slice(0, 12)).toStrictEqual([
+        NOT_INITIALIZED,
+        NOT_INITIALIZED,
+        NOT_INITIALIZED,
+        'Usage: add <path>\n',
+        'Usage: delete <source>\n',
+        'Usage: merge\n',
+        'Indexed 1 document, 3 unique terms (1.0 ms)\n',
+        `Error: Path "${missing}" does not exist\n`,
+        `Warning: skipped ${emptyNotes}: ${UNSUPPORTED}\n` +
+          'Added 0 documents; the index has 1 document, 3 unique terms (1.0 ms)\n',
+        `Warning: skipped ${readme}: ${UNSUPPORTED}\n` +
+          'Added 0 documents; the index has 1 document, 3 unique terms (1.0 ms)\n',
+        `Document "${missing}" is not in the index\n`,
+        'Merged into 1 segment: 1 document, 3 unique terms (1.0 ms)\n',
+      ]);
+      expect(responses[12]).toMatch(
+        /^Documents: 1\nUnique terms: 3\nIndex size: \d+ bytes\nSegments: 1\nDeleted documents: 0\n$/,
+      );
+      expect(responses[13]).toBe(`Found 1 document in 1.0 ms\n1. ${docA} score=0.29\n"people" - position 1\n`);
       expect(output.endsWith('> \nExiting...\n')).toBe(true);
     } finally {
       await corpus.cleanup();
