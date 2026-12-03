@@ -1,5 +1,8 @@
-import type { InvertedIndex } from '../../data/inverted-index/public-api.js';
-import { findFuzzyMatches, type IFuzzyMatch } from '../../domain/fuzzy-search/public-api.js';
+import {
+  findFuzzyMatches,
+  type IFuzzyDictionary,
+  type IFuzzyMatch,
+} from '../../domain/fuzzy-search/public-api.js';
 import type {
   AnalyzedQueryNode,
   ExecutableQueryNode,
@@ -9,6 +12,10 @@ import type { IFuzzyExpansion } from './types.js';
 type ExpansionFrame =
   | { readonly kind: 'visit'; readonly node: AnalyzedQueryNode }
   | { readonly kind: 'apply'; readonly operator: 'not' | 'and' | 'or' };
+
+export interface IFuzzyExpansionIndex extends IFuzzyDictionary {
+  getDocumentFrequency(term: string): number;
+}
 
 export interface IFuzzyExpansionResult {
   readonly node: ExecutableQueryNode;
@@ -45,7 +52,7 @@ function buildOrTree(matches: readonly IFuzzyMatch[]): ExecutableQueryNode {
 function resolveFuzzyNode(
   value: string,
   surface: string,
-  index: InvertedIndex,
+  index: IFuzzyExpansionIndex,
   cache: Map<string, readonly IFuzzyMatch[]>,
   seenSurfaces: Set<string>,
   fuzzyExpansions: IFuzzyExpansion[],
@@ -77,7 +84,7 @@ function resolveFuzzyNode(
 
 export function expandFuzzyTerms(
   root: AnalyzedQueryNode,
-  index: InvertedIndex,
+  index: IFuzzyExpansionIndex,
 ): IFuzzyExpansionResult {
   const stack: ExpansionFrame[] = [{ kind: 'visit', node: root }];
   const results: ExecutableQueryNode[] = [];

@@ -1,6 +1,9 @@
 export type { DocId } from '../../data/inverted-index/public-api.js';
+export type { IMergePolicyOptions } from '../../data/segmented-index/public-api.js';
 export type { IBm25Options } from '../../domain/ranking/public-api.js';
 export type {
+  IAddResult,
+  IAddSummary,
   IDocumentInput,
   IFuzzyExpansion,
   IIndexCounts,
@@ -9,6 +12,7 @@ export type {
   IIndexSaveResult,
   IIndexStats,
   IIndexSummary,
+  IMergeResult,
   ISearchEngine,
   ISearchEngineOptions,
   ISearchHit,

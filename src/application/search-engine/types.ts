@@ -1,4 +1,5 @@
 import type { DocId } from '../../data/inverted-index/public-api.js';
+import type { IMergePolicyOptions } from '../../data/segmented-index/public-api.js';
 import type { IBm25Options } from '../../domain/ranking/public-api.js';
 
 export interface IDocumentInput {
@@ -18,6 +19,8 @@ export interface IIndexCounts {
 
 export interface IIndexStats extends IIndexCounts {
   readonly indexSizeBytes: number;
+  readonly segmentCount: number;
+  readonly deletedCount: number;
 }
 
 export interface IIndexSummary extends IIndexCounts {
@@ -26,6 +29,18 @@ export interface IIndexSummary extends IIndexCounts {
 
 export interface IIndexResult extends IIndexSummary {
   readonly skippedFiles: readonly ISkippedFile[];
+}
+
+export interface IAddSummary extends IIndexSummary {
+  readonly addedCount: number;
+}
+
+export interface IAddResult extends IAddSummary {
+  readonly skippedFiles: readonly ISkippedFile[];
+}
+
+export interface IMergeResult extends IIndexSummary {
+  readonly segmentCount: number;
 }
 
 export interface IIndexSaveResult {
@@ -73,6 +88,7 @@ export interface ISearchOptions {
 export interface ISearchEngineOptions {
   readonly defaultTopK?: number;
   readonly bm25?: IBm25Options;
+  readonly mergePolicy?: IMergePolicyOptions;
   readonly clock?: () => number;
 }
 
@@ -80,6 +96,10 @@ export interface ISearchEngine {
   readonly isIndexed: boolean;
   index(directoryPath: string): Promise<IIndexResult>;
   indexDocuments(documents: readonly IDocumentInput[]): IIndexSummary;
+  add(path: string): Promise<IAddResult>;
+  addDocuments(documents: readonly IDocumentInput[]): IAddSummary;
+  delete(source: string): boolean;
+  merge(): IMergeResult;
   search(query: string, options?: ISearchOptions): SearchResult;
   save(filePath: string): Promise<IIndexSaveResult>;
   load(filePath: string): Promise<IIndexLoadResult>;

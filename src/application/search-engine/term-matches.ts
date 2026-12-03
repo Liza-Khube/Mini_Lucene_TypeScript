@@ -1,9 +1,13 @@
-import type { DocId, InvertedIndex } from '../../data/inverted-index/public-api.js';
+import type { DocId, ICursor } from '../../data/inverted-index/public-api.js';
 import type { IPositiveTerm } from '../../domain/query-analyzer/public-api.js';
 import type { ITermMatch } from './types.js';
 
+export interface IPositionIndex {
+  getPositions(term: string, docId: DocId): ICursor<number>;
+}
+
 export function collectTermMatches(
-  index: InvertedIndex,
+  index: IPositionIndex,
   docId: DocId,
   positiveTerms: readonly IPositiveTerm[],
 ): ITermMatch[] {

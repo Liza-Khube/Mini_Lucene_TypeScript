@@ -73,6 +73,8 @@ describe('Application SearchEngine', () => {
         documentCount: indexResult.documentCount,
         termCount: indexResult.termCount,
         indexSizeBytes: expect.any(Number),
+        segmentCount: 1,
+        deletedCount: 0,
       });
     });
 
@@ -773,14 +775,26 @@ describe('Application SearchEngine', () => {
       const engine = new SearchEngine();
       engine.indexDocuments([]);
 
-      expect(engine.stats()).toStrictEqual({ documentCount: 0, termCount: 0, indexSizeBytes: 11 });
+      expect(engine.stats()).toStrictEqual({
+        documentCount: 0,
+        termCount: 0,
+        indexSizeBytes: 10,
+        segmentCount: 0,
+        deletedCount: 0,
+      });
     });
 
     test('should report the exact serialized size for a small collection', () => {
       const engine = new SearchEngine();
       engine.indexDocuments([{ source: 'a.txt', rawText: 'dog and cat' }]);
 
-      expect(engine.stats()).toStrictEqual({ documentCount: 1, termCount: 2, indexSizeBytes: 34 });
+      expect(engine.stats()).toStrictEqual({
+        documentCount: 1,
+        termCount: 2,
+        indexSizeBytes: 36,
+        segmentCount: 1,
+        deletedCount: 0,
+      });
     });
 
     test('should report the same size as the file written by save', async () => {
@@ -1039,7 +1053,7 @@ describe('Application SearchEngine', () => {
         const result = await restored.load(filePath);
 
         expect(result.documentCount).toBe(0);
-        expect(result.byteLength).toBe(11);
+        expect(result.byteLength).toBe(10);
         expect(restored.search('cat').totalHits).toBe(0);
       } finally {
         await temp.cleanup();

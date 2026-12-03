@@ -19,3 +19,7 @@ export class ReadonlyArrayCursor<T> implements ICursor<T> {
 export function createEmptyCursor<T>(): ICursor<T> {
   return new ReadonlyArrayCursor<T>([]);
 }
+
+export function createArrayCursor<T>(items: readonly T[]): ICursor<T> {
+  return new ReadonlyArrayCursor<T>(items);
+}

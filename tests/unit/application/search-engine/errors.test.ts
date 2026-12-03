@@ -130,6 +130,8 @@ describe('Application SearchEngine Errors', () => {
           documentCount: 1,
           termCount: 2,
           indexSizeBytes: expect.any(Number),
+          segmentCount: 1,
+          deletedCount: 0,
         });
         expect(engine.search('kept').hits.map((hit) => hit.source)).toStrictEqual([
           join(corpus.dirPath, 'file.txt'),
@@ -492,6 +494,8 @@ describe('Application SearchEngine Errors', () => {
         documentCount: 1,
         termCount: 2,
         indexSizeBytes: expect.any(Number),
+        segmentCount: 1,
+        deletedCount: 0,
       });
       expect(engine.search('persistent').hits.map((hit) => hit.source)).toStrictEqual(['keep.txt']);
     });
