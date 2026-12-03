@@ -8,6 +8,17 @@ const COMMANDS = {
     argsHint: '<path>',
     description: 'read all .txt files in the folder, index them and display statistics',
   },
+  add: {
+    argsHint: '<path>',
+    description: 'add a .txt file or all .txt files in the folder without rebuilding the index',
+  },
+  delete: {
+    argsHint: '<source>',
+    description: 'delete the document with this source from the index',
+  },
+  merge: {
+    description: 'merge all segments and remove deleted documents',
+  },
   search: {
     argsHint: '<query>',
     description: 'execute the query and return the top-K results',
@@ -21,7 +32,7 @@ const COMMANDS = {
     description: 'load the index from a binary file instead of the current one',
   },
   stats: {
-    description: 'return the number of documents, terms and the index size',
+    description: 'return the number of documents, terms, segments and the index size',
   },
   help: {
     description: 'show available commands',

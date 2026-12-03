@@ -3,9 +3,11 @@ import { stdin, stdout } from 'node:process';
 import type { Readable, Writable } from 'node:stream';
 
 import type {
+  IAddResult,
   IIndexLoadResult,
   IIndexResult,
   IIndexStats,
+  IMergeResult,
   ISearchEngine,
   SearchResult,
 } from '../../application/search-engine/public-api.js';
@@ -67,6 +69,15 @@ export class CommandShell {
       case 'index':
         this.print(this.formatIndexResult(await this.engine.index(args)));
         break;
+      case 'add':
+        this.print(this.formatAddResult(await this.engine.add(args)));
+        break;
+      case 'delete':
+        this.print(this.engine.delete(args) ? `Deleted ${args}` : `Document "${args}" is not in the index`);
+        break;
+      case 'merge':
+        this.print(this.formatMergeResult(this.engine.merge()));
+        break;
       case 'search':
         this.print(this.formatSearchResult(this.engine.search(args)));
         break;
@@ -90,15 +101,35 @@ export class CommandShell {
   }
 
   private formatIndexResult(result: IIndexResult): string {
-    const lines: string[] = result.skippedFiles.map(
-      (file) => `Warning: skipped ${file.path}: ${file.reason}`,
-    );
+    const lines = this.formatSkippedFiles(result);
     const docLabel = result.documentCount === 1 ? 'document' : 'documents';
     const termLabel = result.termCount === 1 ? 'term' : 'terms';
     lines.push(
       `Indexed ${result.documentCount} ${docLabel}, ${result.termCount} unique ${termLabel} (${result.durationMs.toFixed(1)} ms)`,
     );
     return lines.join('\n');
+  }
+
+  private formatAddResult(result: IAddResult): string {
+    const lines = this.formatSkippedFiles(result);
+    const addedLabel = result.addedCount === 1 ? 'document' : 'documents';
+    const docLabel = result.documentCount === 1 ? 'document' : 'documents';
+    const termLabel = result.termCount === 1 ? 'term' : 'terms';
+    lines.push(
+      `Added ${result.addedCount} ${addedLabel}; the index has ${result.documentCount} ${docLabel}, ${result.termCount} unique ${termLabel} (${result.durationMs.toFixed(1)} ms)`,
+    );
+    return lines.join('\n');
+  }
+
+  private formatSkippedFiles(result: Pick<IIndexResult, 'skippedFiles'>): string[] {
+    return result.skippedFiles.map((file) => `Warning: skipped ${file.path}: ${file.reason}`);
+  }
+
+  private formatMergeResult(result: IMergeResult): string {
+    const segmentLabel = result.segmentCount === 1 ? 'segment' : 'segments';
+    const docLabel = result.documentCount === 1 ? 'document' : 'documents';
+    const termLabel = result.termCount === 1 ? 'term' : 'terms';
+    return `Merged into ${result.segmentCount} ${segmentLabel}: ${result.documentCount} ${docLabel}, ${result.termCount} unique ${termLabel} (${result.durationMs.toFixed(1)} ms)`;
   }
 
   private formatSearchResult(result: SearchResult): string {
@@ -145,6 +176,8 @@ export class CommandShell {
       `Documents: ${stats.documentCount}`,
       `Unique terms: ${stats.termCount}`,
       `Index size: ${stats.indexSizeBytes} bytes`,
+      `Segments: ${stats.segmentCount}`,
+      `Deleted documents: ${stats.deletedCount}`,
     ].join('\n');
   }
 
