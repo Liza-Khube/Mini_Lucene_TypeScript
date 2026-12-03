@@ -248,6 +248,32 @@ async function processEntry(
   });
 }
 
+export async function loadDocumentsFromPath(path: string): Promise<ILoadedDirectory> {
+  if (path.trim() === '') {
+    throw new IndexDirectoryError(path, 'Path must not be empty');
+  }
+
+  let pathStats: Stats;
+  try {
+    pathStats = await stat(path);
+  } catch (error: unknown) {
+    if (getErrorCode(error) === 'ENOENT') {
+      throw new IndexDirectoryError(path, `Path "${path}" does not exist`, { cause: error });
+    }
+    throw toDirectoryError(path, path, error);
+  }
+
+  if (pathStats.isDirectory()) {
+    return loadDocumentsFromDirectory(path);
+  }
+
+  if (!isSupportedTextFile(path)) {
+    return { documents: [], skippedFiles: [{ path, reason: UNSUPPORTED_FILE_FORMAT_REASON }] };
+  }
+
+  return { documents: [{ source: path, rawText: await safeReadUtf8(path, path) }], skippedFiles: [] };
+}
+
 export async function loadDocumentsFromDirectory(directoryPath: string): Promise<ILoadedDirectory> {
   if (directoryPath.trim() === '') {
     throw new IndexDirectoryError(directoryPath, 'Directory path must not be empty');

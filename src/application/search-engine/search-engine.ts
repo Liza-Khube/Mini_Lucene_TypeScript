@@ -1,6 +1,11 @@
 import { performance } from 'node:perf_hooks';
-import { InvertedIndex, assertIndexConsistent } from '../../data/inverted-index/public-api.js';
-import { invariantChecksEnabled } from '../../shared/invariants.js';
+import {
+  SegmentedIndex,
+  resolveMergePolicy,
+  type IIndexDocument,
+  type IMergePolicy,
+  type SegmentedIndexReader,
+} from '../../data/segmented-index/public-api.js';
 import {
   analyzeQuery,
   extractPositiveTerms,
@@ -20,21 +25,28 @@ import {
 import { TextAnalyzer } from '../../domain/text-analyzer/public-api.js';
 import {
   CorruptedIndexError,
-  deserializeIndex,
-  serializeIndex,
+  deserializeSegmentedIndex,
+  serializeSegmentedIndex,
 } from '../../infrastructure/serialization/public-api.js';
-import { compareUtf16CodeUnits, loadDocumentsFromDirectory } from './document-loader.js';
+import {
+  compareUtf16CodeUnits,
+  loadDocumentsFromDirectory,
+  loadDocumentsFromPath,
+} from './document-loader.js';
 import { IndexFileError, IndexNotInitializedError } from './errors.js';
 import { expandFuzzyTerms } from './fuzzy-expansion.js';
 import { readIndexFile, writeIndexFile } from './index-file.js';
 import { collectTermMatches } from './term-matches.js';
 import type {
+  IAddResult,
+  IAddSummary,
   IDocumentInput,
   IIndexLoadResult,
   IIndexResult,
   IIndexSaveResult,
   IIndexStats,
   IIndexSummary,
+  IMergeResult,
   ISearchEngine,
   ISearchEngineOptions,
   ISearchHit,
@@ -48,7 +60,8 @@ const EMPTY_QUERY_MESSAGE = 'Query is empty';
 const STOP_WORDS_ONLY_MESSAGE = 'Query contains only stop words';
 
 interface IEngineState {
-  readonly index: InvertedIndex;
+  readonly index: SegmentedIndex;
+  readonly reader: SegmentedIndexReader;
   readonly executor: QueryExecutor;
   readonly ranker: Bm25Ranker;
   serializedSize: number | null;
@@ -58,10 +71,15 @@ function elapsedMs(startTime: number, clock: () => number): number {
   return Math.max(0, clock() - startTime);
 }
 
+function sortBySource(documents: readonly IDocumentInput[]): IDocumentInput[] {
+  return [...documents].sort((a, b) => compareUtf16CodeUnits(a.source, b.source));
+}
+
 export class SearchEngine implements ISearchEngine {
   private readonly textAnalyzer = new TextAnalyzer();
   private readonly defaultTopK: number;
   private readonly bm25Options: IBm25Options;
+  private readonly mergePolicy: IMergePolicy;
   private readonly clock: () => number;
   private state: IEngineState | null = null;
 
@@ -75,6 +93,7 @@ export class SearchEngine implements ISearchEngine {
 
     this.defaultTopK = defaultTopK;
     this.bm25Options = { k1, b };
+    this.mergePolicy = resolveMergePolicy(options.mergePolicy);
     this.clock = options.clock ?? (() => performance.now());
   }
 
@@ -89,8 +108,8 @@ export class SearchEngine implements ISearchEngine {
     this.state = nextState;
 
     return {
-      documentCount: nextState.index.documentCount,
-      termCount: nextState.index.termCount,
+      documentCount: nextState.reader.documentCount,
+      termCount: nextState.reader.termCount,
       durationMs: elapsedMs(startTime, this.clock),
       skippedFiles,
     };
@@ -98,15 +117,47 @@ export class SearchEngine implements ISearchEngine {
 
   indexDocuments(documents: readonly IDocumentInput[]): IIndexSummary {
     const startTime = this.clock();
-    const sortedDocuments = [...documents].sort((a, b) =>
-      compareUtf16CodeUnits(a.source, b.source),
-    );
-    const nextState = this.buildState(sortedDocuments);
+    const nextState = this.buildState(sortBySource(documents));
     this.state = nextState;
 
     return {
-      documentCount: nextState.index.documentCount,
-      termCount: nextState.index.termCount,
+      documentCount: nextState.reader.documentCount,
+      termCount: nextState.reader.termCount,
+      durationMs: elapsedMs(startTime, this.clock),
+    };
+  }
+
+  async add(path: string): Promise<IAddResult> {
+    this.requireState();
+    const startTime = this.clock();
+    const { documents, skippedFiles } = await loadDocumentsFromPath(path);
+    return { ...this.appendDocuments(documents, startTime), skippedFiles };
+  }
+
+  addDocuments(documents: readonly IDocumentInput[]): IAddSummary {
+    return this.appendDocuments(sortBySource(documents), this.clock());
+  }
+
+  delete(source: string): boolean {
+    const state = this.requireState();
+    const deleted = state.index.delete(source);
+    if (deleted) {
+      this.state = this.createState(state.index, null);
+    }
+    return deleted;
+  }
+
+  merge(): IMergeResult {
+    const state = this.requireState();
+    const startTime = this.clock();
+    state.index.forceMerge();
+    const nextState = this.createState(state.index, null);
+    this.state = nextState;
+
+    return {
+      segmentCount: nextState.index.segmentCount,
+      documentCount: nextState.reader.documentCount,
+      termCount: nextState.reader.termCount,
       durationMs: elapsedMs(startTime, this.clock),
     };
   }
@@ -147,7 +198,7 @@ export class SearchEngine implements ISearchEngine {
         break;
     }
 
-    const { node: executableNode, fuzzyExpansions } = expandFuzzyTerms(analyzed.node, state.index);
+    const { node: executableNode, fuzzyExpansions } = expandFuzzyTerms(analyzed.node, state.reader);
     const candidates = state.executor.execute(executableNode);
     const positiveTerms = extractPositiveTerms(executableNode);
     const scored = state.ranker.rank(
@@ -155,7 +206,7 @@ export class SearchEngine implements ISearchEngine {
       positiveTerms.map((term) => term.indexedTerm),
       topK,
     );
-    const hits = this.buildHits(state.index, scored, positiveTerms);
+    const hits = this.buildHits(state.reader, scored, positiveTerms);
 
     return {
       query,
@@ -170,7 +221,7 @@ export class SearchEngine implements ISearchEngine {
   async save(filePath: string): Promise<IIndexSaveResult> {
     const state = this.requireState();
     const startTime = this.clock();
-    const bytes = serializeIndex(state.index);
+    const bytes = serializeSegmentedIndex(state.index);
     state.serializedSize = bytes.length;
     await writeIndexFile(filePath, bytes);
 
@@ -184,9 +235,9 @@ export class SearchEngine implements ISearchEngine {
     const startTime = this.clock();
     const bytes = await readIndexFile(filePath);
 
-    let index: InvertedIndex;
+    let index: SegmentedIndex;
     try {
-      index = deserializeIndex(bytes);
+      index = deserializeSegmentedIndex(bytes, this.mergePolicy);
     } catch (error: unknown) {
       if (error instanceof CorruptedIndexError) {
         throw new IndexFileError(filePath, `Cannot load index file "${filePath}": ${error.message}`, {
@@ -200,8 +251,8 @@ export class SearchEngine implements ISearchEngine {
     this.state = nextState;
 
     return {
-      documentCount: index.documentCount,
-      termCount: index.termCount,
+      documentCount: nextState.reader.documentCount,
+      termCount: nextState.reader.termCount,
       byteLength: bytes.length,
       durationMs: elapsedMs(startTime, this.clock),
     };
@@ -209,11 +260,13 @@ export class SearchEngine implements ISearchEngine {
 
   stats(): IIndexStats {
     const state = this.requireState();
-    state.serializedSize ??= serializeIndex(state.index).length;
+    state.serializedSize ??= serializeSegmentedIndex(state.index).length;
     return {
-      documentCount: state.index.documentCount,
-      termCount: state.index.termCount,
+      documentCount: state.reader.documentCount,
+      termCount: state.reader.termCount,
       indexSizeBytes: state.serializedSize,
+      segmentCount: state.index.segmentCount,
+      deletedCount: state.index.deletedCount,
     };
   }
 
@@ -224,31 +277,46 @@ export class SearchEngine implements ISearchEngine {
     return this.state;
   }
 
-  private buildState(documents: readonly IDocumentInput[]): IEngineState {
-    const index = new InvertedIndex();
-    for (const doc of documents) {
-      const tokens = this.textAnalyzer.analyze(doc.rawText);
-      index.addDocument(doc.source, tokens);
-    }
+  private analyze(documents: readonly IDocumentInput[]): IIndexDocument[] {
+    return documents.map((doc) => ({
+      source: doc.source,
+      tokens: this.textAnalyzer.analyze(doc.rawText),
+    }));
+  }
 
+  private buildState(documents: readonly IDocumentInput[]): IEngineState {
+    const index = new SegmentedIndex(this.mergePolicy);
+    index.addBatch(this.analyze(documents));
     return this.createState(index, null);
   }
 
-  private createState(index: InvertedIndex, serializedSize: number | null): IEngineState {
-    if (invariantChecksEnabled()) {
-      assertIndexConsistent(index);
-    }
+  private appendDocuments(documents: readonly IDocumentInput[], startTime: number): IAddSummary {
+    const state = this.requireState();
+    state.index.addBatch(this.analyze(documents));
+    const nextState = this.createState(state.index, null);
+    this.state = nextState;
 
     return {
+      addedCount: documents.length,
+      documentCount: nextState.reader.documentCount,
+      termCount: nextState.reader.termCount,
+      durationMs: elapsedMs(startTime, this.clock),
+    };
+  }
+
+  private createState(index: SegmentedIndex, serializedSize: number | null): IEngineState {
+    const reader = index.reader;
+    return {
       index,
-      executor: new QueryExecutor(index),
-      ranker: new Bm25Ranker(index, this.bm25Options),
+      reader,
+      executor: new QueryExecutor(reader),
+      ranker: new Bm25Ranker(reader, this.bm25Options),
       serializedSize,
     };
   }
 
   private buildHits(
-    index: InvertedIndex,
+    index: SegmentedIndexReader,
     scored: readonly IScoredDocument[],
     positiveTerms: readonly IPositiveTerm[],
   ): ISearchHit[] {
