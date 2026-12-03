@@ -1,4 +1,5 @@
 import { InvertedIndex, toDocId, type IToken } from '../../data/inverted-index/public-api.js';
+import type { IIndexDocument } from '../../data/segmented-index/public-api.js';
 import { BinaryReader } from './binary-reader.js';
 import { BinaryWriter } from './binary-writer.js';
 import { crc32 } from './crc32.js';
@@ -53,14 +54,22 @@ function writeTerms(writer: BinaryWriter, index: ISerializableIndex): void {
   }
 }
 
-export function serializeIndex(index: ISerializableIndex): Uint8Array {
-  const writer = new BinaryWriter();
-  writer.writeBytes(INDEX_FILE_MAGIC);
-  writer.writeByte(INDEX_FORMAT_VERSION);
+export function writeIndexBody(writer: BinaryWriter, index: ISerializableIndex): void {
   writeDocumentTable(writer, index);
   writeTerms(writer, index);
+}
+
+export function writeIndexFile(version: number, writeBody: (writer: BinaryWriter) => void): Uint8Array {
+  const writer = new BinaryWriter();
+  writer.writeBytes(INDEX_FILE_MAGIC);
+  writer.writeByte(version);
+  writeBody(writer);
   writer.writeUint32LE(crc32(writer.view()));
   return writer.toUint8Array();
+}
+
+export function serializeIndex(index: ISerializableIndex): Uint8Array {
+  return writeIndexFile(INDEX_FORMAT_VERSION, (writer) => writeIndexBody(writer, index));
 }
 
 function readUint32LE(bytes: Uint8Array, offset: number): number {
@@ -71,7 +80,7 @@ function readUint32LE(bytes: Uint8Array, offset: number): number {
   return value;
 }
 
-function verifyEnvelope(bytes: Uint8Array): Uint8Array {
+function verifyEnvelope(bytes: Uint8Array, versions: readonly number[]): Uint8Array {
   if (bytes.length < MIN_INDEX_LENGTH) {
     throw new CorruptedIndexError(`file is too short (${bytes.length} bytes)`);
   }
@@ -83,9 +92,9 @@ function verifyEnvelope(bytes: Uint8Array): Uint8Array {
   }
 
   const version = bytes[INDEX_FILE_MAGIC.length]!;
-  if (version !== INDEX_FORMAT_VERSION) {
+  if (!versions.includes(version)) {
     throw new CorruptedIndexError(
-      `unsupported format version ${version} (expected ${INDEX_FORMAT_VERSION})`,
+      `unsupported format version ${version} (expected ${versions.join(' or ')})`,
     );
   }
 
@@ -98,7 +107,7 @@ function verifyEnvelope(bytes: Uint8Array): Uint8Array {
   return payload;
 }
 
-function readCount(reader: BinaryReader, what: string): number {
+export function readCount(reader: BinaryReader, what: string): number {
   const count = reader.readVarint();
   if (count > reader.remaining) {
     throw new CorruptedIndexError(`${what} ${count} exceeds the remaining data`);
@@ -106,7 +115,7 @@ function readCount(reader: BinaryReader, what: string): number {
   return count;
 }
 
-function decodeGaps(gaps: readonly number[], context: string): number[] {
+export function decodeGaps(gaps: readonly number[], context: string): number[] {
   try {
     return deltaDecode(gaps);
   } catch (error: unknown) {
@@ -168,42 +177,43 @@ function readTerms(reader: BinaryReader, documentTokens: readonly IToken[][]): v
   }
 }
 
-function buildIndex(
+function toIndexDocuments(
   documents: readonly IStoredDocument[],
   documentTokens: readonly IToken[][],
-): InvertedIndex {
-  const index = new InvertedIndex();
-
-  documents.forEach((document, docId) => {
+): IIndexDocument[] {
+  return documents.map((document, docId) => {
     const tokens = documentTokens[docId]!.sort((a, b) => a.position - b.position);
     if (tokens.length !== document.length) {
       throw new CorruptedIndexError(
         `document ${docId} declares length ${document.length} but has ${tokens.length} indexed tokens`,
       );
     }
-    index.addDocument(document.source, tokens);
+    return { source: document.source, tokens };
   });
-
-  return index;
 }
 
-function readIndex(reader: BinaryReader): InvertedIndex {
+export function readIndexBody(reader: BinaryReader): IIndexDocument[] {
   const documents = readDocumentTable(reader);
   const documentTokens = documents.map((): IToken[] => []);
   readTerms(reader, documentTokens);
+  return toIndexDocuments(documents, documentTokens);
+}
 
+export function assertAtEnd(reader: BinaryReader): void {
   if (!reader.isAtEnd) {
     throw new CorruptedIndexError(`unexpected trailing data at offset ${reader.position}`);
   }
-
-  return buildIndex(documents, documentTokens);
 }
 
-export function deserializeIndex(bytes: Uint8Array): InvertedIndex {
-  const payload = verifyEnvelope(bytes);
+export function readIndexFile<T>(
+  bytes: Uint8Array,
+  versions: readonly number[],
+  readBody: (reader: BinaryReader, version: number) => T,
+): T {
+  const payload = verifyEnvelope(bytes, versions);
 
   try {
-    return readIndex(new BinaryReader(payload, HEADER_LENGTH));
+    return readBody(new BinaryReader(payload, HEADER_LENGTH), payload[INDEX_FILE_MAGIC.length]!);
   } catch (error: unknown) {
     if (error instanceof CorruptedIndexError) {
       throw error;
@@ -211,4 +221,17 @@ export function deserializeIndex(bytes: Uint8Array): InvertedIndex {
     const detail = error instanceof Error ? error.message : String(error);
     throw new CorruptedIndexError(detail, { cause: error });
   }
+}
+
+export function deserializeIndex(bytes: Uint8Array): InvertedIndex {
+  return readIndexFile(bytes, [INDEX_FORMAT_VERSION], (reader) => {
+    const documents = readIndexBody(reader);
+    assertAtEnd(reader);
+
+    const index = new InvertedIndex();
+    for (const { source, tokens } of documents) {
+      index.addDocument(source, tokens);
+    }
+    return index;
+  });
 }

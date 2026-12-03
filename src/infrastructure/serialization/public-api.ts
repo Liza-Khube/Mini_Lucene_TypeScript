@@ -10,3 +10,4 @@ export {
   deserializeIndex,
   serializeIndex,
 } from './index-serializer.js';
+export { deserializeSegmentedIndex, serializeSegmentedIndex } from './segmented-index-serializer.js';
