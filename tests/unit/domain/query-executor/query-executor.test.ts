@@ -447,9 +447,17 @@ describe('Domain QueryExecutor', () => {
       });
 
       test.each([
-        { name: 'decreasing DocIds', docIds: [2, 1] },
-        { name: 'duplicate DocIds', docIds: [1, 1] },
-      ])('should throw when index returns postings with $name', ({ docIds }) => {
+        {
+          name: 'decreasing DocIds',
+          docIds: [2, 1],
+          message: 'Internal error: DocId list is not strictly increasing at index 1 (2 >= 1)',
+        },
+        {
+          name: 'duplicate DocIds',
+          docIds: [1, 1],
+          message: 'Internal error: DocId list is not strictly increasing at index 1 (1 >= 1)',
+        },
+      ])('should throw when index returns postings with $name', ({ docIds, message }) => {
         const postings: IPosting[] = docIds.map((id) => ({ docId: toDocId(id), positions: [1] }));
         const cursor: ICursor<IPosting> = {
           hasNext: () => postings.length > 0,
@@ -471,7 +479,7 @@ describe('Domain QueryExecutor', () => {
         };
 
         expect(() => new QueryExecutor(brokenIndex).execute(term('cat'))).toThrow(
-          /not strictly increasing/,
+          new Error(message),
         );
       });
     });

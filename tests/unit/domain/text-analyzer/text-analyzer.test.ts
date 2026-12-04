@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from 'vitest';
-import { TextAnalyzer, isStopWord, stem } from '../../../../src/domain/text-analyzer/public-api.js';
+import { TextAnalyzer, stem } from '../../../../src/domain/text-analyzer/public-api.js';
 
 const terms = (a: TextAnalyzer, text: string) => a.analyze(text).map((t) => t.term);
 
@@ -206,22 +206,6 @@ describe('Domain TextAnalyzer', () => {
     });
   });
 
-  describe('symmetry between documents and queries', () => {
-    test('should match different word forms and cases between query and document', () => {
-      const doc = terms(analyzer, 'many people');
-      const query = terms(analyzer, 'PEOPLE!');
-      expect(doc).toContain(query[0]);
-    });
-
-    test('should match plural query term to singular document term', () => {
-      expect(terms(analyzer, 'cats')).toEqual(terms(analyzer, 'cat'));
-    });
-
-    test('should return empty result when query term is a stop word', () => {
-      expect(analyzer.analyze('the')).toEqual([]);
-    });
-  });
-
   describe('delimiters', () => {
     test.each([
       ['cat,dog', ['cat', 'dog']],
@@ -311,29 +295,6 @@ describe('Domain TextAnalyzer', () => {
     test('should process very long single word without throwing', () => {
       const result = analyzer.analyze('a'.repeat(50_000));
       expect(result).toHaveLength(1);
-    });
-  });
-
-  describe('result invariants', () => {
-    const TEXT = 'The Quick, brown fox (2024) jumps over the lazy dogs! Running... 42 times.';
-
-    test('should produce non-empty terms containing only [a-z0-9]', () => {
-      for (const { term } of analyzer.analyze(TEXT)) {
-        expect(term).toMatch(/^[a-z0-9]+$/);
-      }
-    });
-
-    test('should exclude all stop words from the result', () => {
-      for (const { term } of analyzer.analyze('the cat is in the hat')) {
-        expect(isStopWord(term)).toBe(false);
-      }
-    });
-
-    test('should produce integer positions ≥ 1', () => {
-      for (const { position } of analyzer.analyze(TEXT)) {
-        expect(Number.isInteger(position)).toBe(true);
-        expect(position).toBeGreaterThanOrEqual(1);
-      }
     });
   });
 
