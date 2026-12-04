@@ -9,8 +9,15 @@ import {
 import {
   analyzeQuery,
   extractPositiveTerms,
+  type ExecutableQueryNode,
   type IPositiveTerm,
 } from '../../domain/query-analyzer/public-api.js';
+import {
+  PrunedSearcher,
+  resolvePruningOptions,
+  type IPrunedResult,
+  type IResolvedPruningOptions,
+} from '../../domain/dynamic-pruning/public-api.js';
 import { QueryExecutor } from '../../domain/query-executor/public-api.js';
 import { parseQuery } from '../../domain/query-parser/public-api.js';
 import {
@@ -64,6 +71,7 @@ interface IEngineState {
   readonly reader: SegmentedIndexReader;
   readonly executor: QueryExecutor;
   readonly ranker: Bm25Ranker;
+  readonly prunedSearcher: PrunedSearcher;
   serializedSize: number | null;
 }
 
@@ -79,6 +87,7 @@ export class SearchEngine implements ISearchEngine {
   private readonly textAnalyzer = new TextAnalyzer();
   private readonly defaultTopK: number;
   private readonly bm25Options: IBm25Options;
+  private readonly pruningOptions: IResolvedPruningOptions;
   private readonly mergePolicy: IMergePolicy;
   private readonly clock: () => number;
   private state: IEngineState | null = null;
@@ -93,6 +102,7 @@ export class SearchEngine implements ISearchEngine {
 
     this.defaultTopK = defaultTopK;
     this.bm25Options = { k1, b };
+    this.pruningOptions = resolvePruningOptions(options.pruning);
     this.mergePolicy = resolveMergePolicy(options.mergePolicy);
     this.clock = options.clock ?? (() => performance.now());
   }
@@ -199,20 +209,21 @@ export class SearchEngine implements ISearchEngine {
     }
 
     const { node: executableNode, fuzzyExpansions } = expandFuzzyTerms(analyzed.node, state.reader);
-    const candidates = state.executor.execute(executableNode);
     const positiveTerms = extractPositiveTerms(executableNode);
-    const scored = state.ranker.rank(
-      candidates,
+    const ranked = this.rankQuery(
+      state,
+      executableNode,
       positiveTerms.map((term) => term.indexedTerm),
       topK,
     );
-    const hits = this.buildHits(state.reader, scored, positiveTerms);
+    const hits = this.buildHits(state.reader, ranked.documents, positiveTerms);
 
     return {
       query,
       status: 'ok',
       fuzzyExpansions,
-      totalHits: candidates.size,
+      totalHits: ranked.totalHits,
+      scoredDocuments: ranked.scoredDocuments,
       hits,
       durationMs: elapsedMs(startTime, this.clock),
     };
@@ -270,6 +281,24 @@ export class SearchEngine implements ISearchEngine {
     };
   }
 
+  private rankQuery(
+    state: IEngineState,
+    node: ExecutableQueryNode,
+    queryTerms: readonly string[],
+    topK: number,
+  ): IPrunedResult {
+    if (state.prunedSearcher.shouldPrune(node)) {
+      return state.prunedSearcher.search(queryTerms, topK);
+    }
+
+    const candidates = state.executor.execute(node);
+    return {
+      documents: state.ranker.rank(candidates, queryTerms, topK),
+      totalHits: candidates.size,
+      scoredDocuments: topK === 0 ? 0 : candidates.size,
+    };
+  }
+
   private requireState(): IEngineState {
     if (this.state === null) {
       throw new IndexNotInitializedError();
@@ -311,6 +340,7 @@ export class SearchEngine implements ISearchEngine {
       reader,
       executor: new QueryExecutor(reader),
       ranker: new Bm25Ranker(reader, this.bm25Options),
+      prunedSearcher: new PrunedSearcher(reader, { ...this.bm25Options, ...this.pruningOptions }),
       serializedSize,
     };
   }
