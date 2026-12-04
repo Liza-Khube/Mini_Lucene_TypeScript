@@ -1,20 +1,9 @@
 import type { DocId } from '../../data/inverted-index/public-api.js';
-import {
-  DEFAULT_B,
-  DEFAULT_K1,
-  computeIdf,
-  computeLengthNorm,
-  computeTermScore,
-  validateBm25Parameters,
-} from './bm25.js';
+import { DEFAULT_B, DEFAULT_K1, validateBm25Parameters } from './bm25.js';
 import { MissingDocumentError } from './errors.js';
+import { TermScorer } from './term-scorer.js';
 import { selectTopK } from './top-k.js';
 import type { IBm25Options, IScoredDocument, IScoringIndex } from './types.js';
-
-interface ITermWeight {
-  readonly term: string;
-  readonly idf: number;
-}
 
 export class Bm25Ranker {
   private readonly k1: number;
@@ -42,61 +31,30 @@ export class Bm25Ranker {
       return [];
     }
 
-    const termWeights = this.collectTermWeights(queryTerms);
-    const avgDocLength = this.index.averageDocumentLength;
+    const scorer = new TermScorer(this.index, queryTerms, this.k1, this.b);
     const scored: IScoredDocument[] = [];
 
     for (const docId of candidates) {
-      scored.push(this.scoreDocument(docId, termWeights, avgDocLength));
+      scored.push(this.scoreDocument(docId, scorer));
     }
 
     return selectTopK(scored, topK);
   }
 
-  private collectTermWeights(queryTerms: readonly string[]): ITermWeight[] {
-    const uniqueTerms = [...new Set(queryTerms)].sort();
-    const termWeights: ITermWeight[] = [];
-
-    for (const term of uniqueTerms) {
-      const df = this.index.getDocumentFrequency(term);
-      if (df === 0) {
-        continue;
-      }
-      termWeights.push({
-        term,
-        idf: computeIdf(this.index.documentCount, df),
-      });
-    }
-
-    return termWeights;
-  }
-
-  private scoreDocument(
-    docId: DocId,
-    termWeights: readonly ITermWeight[],
-    avgDocLength: number,
-  ): IScoredDocument {
+  private scoreDocument(docId: DocId, scorer: TermScorer): IScoredDocument {
     const document = this.index.getDocument(docId);
     if (document === undefined) {
       throw new MissingDocumentError(docId);
     }
 
-    if (termWeights.length === 0) {
+    if (scorer.termWeights.length === 0) {
       return { docId, score: 0, document };
     }
 
-    const lengthNorm = computeLengthNorm(document.length, avgDocLength, this.b);
-    let totalScore = 0;
-
-    for (const { term, idf } of termWeights) {
-      totalScore += computeTermScore(
-        this.index.getTermFrequency(term, docId),
-        lengthNorm,
-        idf,
-        this.k1,
-      );
-    }
-
-    return { docId, score: totalScore, document };
+    const termFrequencies = scorer.termWeights.map(({ term }) =>
+      this.index.getTermFrequency(term, docId),
+    );
+    const score = scorer.documentScore(termFrequencies, scorer.lengthNorm(document.length));
+    return { docId, score, document };
   }
 }

@@ -63,21 +63,46 @@ function siftDown(heap: IScoredDocument[], startIndex: number): void {
   }
 }
 
+export class TopKCollector {
+  private readonly heap: IScoredDocument[] = [];
+
+  constructor(private readonly topK: number) {}
+
+  get threshold(): number {
+    if (this.heap.length < this.topK) {
+      return Number.NEGATIVE_INFINITY;
+    }
+    return this.heap[0]?.score ?? Number.POSITIVE_INFINITY;
+  }
+
+  offer(candidate: IScoredDocument): void {
+    if (this.heap.length < this.topK) {
+      this.heap.push(candidate);
+      siftUp(this.heap, this.heap.length - 1);
+      return;
+    }
+
+    const worst = this.heap[0];
+    if (worst !== undefined && compareScoredDocuments(candidate, worst) < 0) {
+      this.heap[0] = candidate;
+      siftDown(this.heap, 0);
+    }
+  }
+
+  results(): IScoredDocument[] {
+    return [...this.heap].sort(compareScoredDocuments);
+  }
+}
+
 export function selectTopK(scored: readonly IScoredDocument[], topK?: number): IScoredDocument[] {
   if (topK === undefined || topK >= scored.length) {
     return [...scored].sort(compareScoredDocuments);
   }
 
-  const heap: IScoredDocument[] = [];
+  const collector = new TopKCollector(topK);
   for (const candidate of scored) {
-    if (heap.length < topK) {
-      heap.push(candidate);
-      siftUp(heap, heap.length - 1);
-    } else if (compareScoredDocuments(candidate, heap[0]!) < 0) {
-      heap[0] = candidate;
-      siftDown(heap, 0);
-    }
+    collector.offer(candidate);
   }
 
-  return heap.sort(compareScoredDocuments);
+  return collector.results();
 }
