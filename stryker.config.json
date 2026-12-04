@@ -8,6 +8,7 @@
   "mutate": [
     "src/domain/**/*.ts",
     "src/data/**/*.ts",
+    "src/infrastructure/**/*.ts",
     "!src/**/public-api.ts",
     "!src/domain/text-analyzer/stop-words.ts"
   ],

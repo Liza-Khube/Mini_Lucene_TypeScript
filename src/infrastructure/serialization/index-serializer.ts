@@ -30,9 +30,11 @@ function writeDocumentTable(writer: BinaryWriter, index: ISerializableIndex): vo
   writer.writeVarint(index.documentCount);
   for (let d = 0; d < index.documentCount; d += 1) {
     const document = index.getDocument(toDocId(d));
+    // Stryker disable all: unreachable internal invariant
     if (document === undefined) {
       throw new Error(`Internal error: missing document info for docId ${d}`);
     }
+    // Stryker restore all
     writer.writeString(assertWellFormed(document.source, 'source'));
     writer.writeVarint(document.length);
   }
