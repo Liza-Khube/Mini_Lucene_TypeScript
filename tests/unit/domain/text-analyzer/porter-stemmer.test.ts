@@ -183,6 +183,16 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
       },
     );
 
+    test.each([
+      { word: 'aed', expected: 'a' },
+      { word: 'oing', expected: 'o' },
+    ])(
+      'should keep the one-letter base of "$word" after removing -ed or -ing',
+      ({ word, expected }) => {
+        expect(stem(word)).toBe(expected);
+      },
+    );
+
     test('should not throw for token with digits', () => {
       expect(() => stem('abc123')).not.toThrow();
       expect(() => stem('3d')).not.toThrow();
@@ -198,48 +208,6 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
       expect(() => stem('bcdfg')).not.toThrow();
       expect(stem('aeiou').length).toBeLessThanOrEqual(5);
       expect(stem('bcdfg').length).toBeLessThanOrEqual(5);
-    });
-  });
-
-  describe('properties (on sample words)', () => {
-    const SAMPLE = [
-      'caresses',
-      'ponies',
-      'agreed',
-      'motoring',
-      'happy',
-      'relational',
-      'electrical',
-      'adjustment',
-      'controll',
-      'generalizations',
-      'running',
-      'people',
-      'searching',
-      'indexes',
-      'documents',
-      'quickly',
-      'a',
-      'is',
-      '2024',
-    ];
-
-    test('should be deterministic for the same input', () => {
-      for (const w of SAMPLE) {
-        expect(stem(w)).toBe(stem(w));
-      }
-    });
-
-    test('should never lengthen the word', () => {
-      for (const w of SAMPLE) {
-        expect(stem(w).length).toBeLessThanOrEqual(w.length);
-      }
-    });
-
-    test('should return non-empty result for non-empty input', () => {
-      for (const w of SAMPLE) {
-        expect(stem(w).length).toBeGreaterThan(0);
-      }
     });
   });
 

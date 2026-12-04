@@ -18,6 +18,7 @@ import {
   type IPrunedResult,
   type IResolvedPruningOptions,
 } from '../../domain/dynamic-pruning/public-api.js';
+import { expandFuzzyTerms } from '../../domain/fuzzy-search/public-api.js';
 import { QueryExecutor } from '../../domain/query-executor/public-api.js';
 import { parseQuery } from '../../domain/query-parser/public-api.js';
 import {
@@ -41,7 +42,6 @@ import {
   loadDocumentsFromPath,
 } from './document-loader.js';
 import { IndexFileError, IndexNotInitializedError } from './errors.js';
-import { expandFuzzyTerms } from './fuzzy-expansion.js';
 import { readIndexFile, writeIndexFile } from './index-file.js';
 import { collectTermMatches } from './term-matches.js';
 import type {
