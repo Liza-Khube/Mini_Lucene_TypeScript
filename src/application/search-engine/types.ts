@@ -1,5 +1,6 @@
 import type { DocId } from '../../data/inverted-index/public-api.js';
 import type { IMergePolicyOptions } from '../../data/segmented-index/public-api.js';
+import type { IPruningOptions } from '../../domain/dynamic-pruning/public-api.js';
 import type { IBm25Options } from '../../domain/ranking/public-api.js';
 
 export interface IDocumentInput {
@@ -77,7 +78,11 @@ export type SearchResult = {
   readonly hits: readonly ISearchHit[];
   readonly durationMs: number;
 } & (
-  | { readonly status: 'ok'; readonly fuzzyExpansions: readonly IFuzzyExpansion[] }
+  | {
+      readonly status: 'ok';
+      readonly fuzzyExpansions: readonly IFuzzyExpansion[];
+      readonly scoredDocuments: number;
+    }
   | { readonly status: 'empty-query' | 'stop-words-only'; readonly message: string }
 );
 
@@ -88,6 +93,7 @@ export interface ISearchOptions {
 export interface ISearchEngineOptions {
   readonly defaultTopK?: number;
   readonly bm25?: IBm25Options;
+  readonly pruning?: IPruningOptions;
   readonly mergePolicy?: IMergePolicyOptions;
   readonly clock?: () => number;
 }

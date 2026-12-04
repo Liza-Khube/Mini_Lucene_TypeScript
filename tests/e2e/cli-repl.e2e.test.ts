@@ -514,4 +514,94 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       await corpus.cleanup();
     }
   });
+
+  test('dynamic pruning workflow: an OR of a rare and a frequent word scores fewer documents than it finds, before and after delete, merge, save and load', async () => {
+    const files: Record<string, string> = {
+      'doc01.txt': 'pillow soup',
+      'doc02.txt': 'pillow soup',
+    };
+    for (let i = 3; i <= 10; i += 1) {
+      files[`doc${String(i).padStart(2, '0')}.txt`] = 'soup warm';
+    }
+    const corpus = await createDiskCorpus(files);
+    const doc = (name: string): string => join(corpus.dirPath, `${name}.txt`);
+    const indexFile = join(corpus.dirPath, 'pruned.bin');
+
+    // all documents have length 2, so the length norm is 1 and each score is a sum of idf values
+    // 10 documents: idf(pillow)+idf(soup) = 1.53, idf(soup)+idf(warm) = 0.30
+    // after deleting doc10 (9 documents): 1.44 and 0.34
+    // the top 2 are doc01 and doc02; then soup alone cannot reach the threshold
+    const orResult = (documentCount: number, score: string): string =>
+      `Found ${documentCount} documents in 1.0 ms\n` +
+      `Scored 2 of ${documentCount} matching documents\n` +
+      `1. ${doc('doc01')} score=${score}\n"pillow" - position 1\n"soup" - position 2\n` +
+      `2. ${doc('doc02')} score=${score}\n"pillow" - position 1\n"soup" - position 2\n`;
+    const andResult = (documentCount: number, score: string): string =>
+      `Found ${documentCount} documents in 1.0 ms\n` +
+      `1. ${doc('doc03')} score=${score}\n"soup" - position 1\n"warm" - position 2\n` +
+      `2. ${doc('doc04')} score=${score}\n"soup" - position 1\n"warm" - position 2\n`;
+
+    try {
+      let tick = 0;
+      const engine = new SearchEngine({ defaultTopK: 2, clock: () => (tick += 1) });
+      const responses = responsesOf(
+        await runReplSession(engine, [
+          `index ${corpus.dirPath}`,
+          'search pillow OR soup',
+          'search soup AND warm',
+          `delete ${doc('doc10')}`,
+          'search pillow OR soup',
+          'search soup AND warm',
+          'merge',
+          'search pillow OR soup',
+          `save ${indexFile}`,
+          'exit',
+        ]),
+      );
+
+      expect(responses.slice(0, 9)).toStrictEqual([
+        'Indexed 10 documents, 3 unique terms (1.0 ms)\n',
+        orResult(10, '1.53'),
+        andResult(8, '0.30'),
+        `Deleted ${doc('doc10')}\n`,
+        orResult(9, '1.44'),
+        andResult(7, '0.34'),
+        'Merged into 1 segment: 9 documents, 3 unique terms (1.0 ms)\n',
+        orResult(9, '1.44'),
+        `Saved to ${indexFile}\n`,
+      ]);
+
+      let tickLoaded = 0;
+      const loaded = responsesOf(
+        await runReplSession(new SearchEngine({ defaultTopK: 2, clock: () => (tickLoaded += 1) }), [
+          `load ${indexFile}`,
+          'search pillow OR soup',
+          'search soup AND warm',
+          'exit',
+        ]),
+      );
+
+      expect(loaded.slice(0, 3)).toStrictEqual([
+        `Loaded 9 documents, 3 unique terms from ${indexFile} (1.0 ms)\n`,
+        orResult(9, '1.44'),
+        andResult(7, '0.34'),
+      ]);
+
+      let tickExhaustive = 0;
+      const exhaustive = responsesOf(
+        await runReplSession(
+          new SearchEngine({
+            defaultTopK: 2,
+            pruning: { strategy: 'exhaustive' },
+            clock: () => (tickExhaustive += 1),
+          }),
+          [`load ${indexFile}`, 'search pillow OR soup', 'exit'],
+        ),
+      );
+
+      expect(exhaustive[1]).toBe(orResult(9, '1.44').replace('Scored 2 of 9 matching documents\n', ''));
+    } finally {
+      await corpus.cleanup();
+    }
+  });
 });
