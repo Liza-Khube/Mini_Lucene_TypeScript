@@ -1,6 +1,7 @@
 import type { DocId } from '../../data/inverted-index/public-api.js';
 import type { IMergePolicyOptions } from '../../data/segmented-index/public-api.js';
 import type { IPruningOptions } from '../../domain/dynamic-pruning/public-api.js';
+import type { IFuzzyExpansion } from '../../domain/fuzzy-search/public-api.js';
 import type { IBm25Options } from '../../domain/ranking/public-api.js';
 
 export interface IDocumentInput {
@@ -65,11 +66,6 @@ export interface ISearchHit {
   readonly source: string;
   readonly score: number;
   readonly matches: readonly ITermMatch[];
-}
-
-export interface IFuzzyExpansion {
-  readonly term: string;
-  readonly matches: readonly string[];
 }
 
 export type SearchResult = {
