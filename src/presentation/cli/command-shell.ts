@@ -153,6 +153,9 @@ export class CommandShell {
     lines.push(
       `Found ${result.totalHits} ${docLabel} in ${result.durationMs.toFixed(1)} ms${fuzzySuffix}`,
     );
+    if (result.scoredDocuments < result.totalHits) {
+      lines.push(`Scored ${result.scoredDocuments} of ${result.totalHits} matching documents`);
+    }
 
     for (const hit of result.hits) {
       lines.push(`${hit.rank}. ${hit.source} score=${hit.score.toFixed(2)}`);
