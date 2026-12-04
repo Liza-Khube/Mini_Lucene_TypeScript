@@ -5,6 +5,8 @@ import {
   Bm25Ranker,
   DEFAULT_B,
   DEFAULT_K1,
+  TermScorer,
+  TopKCollector,
   type IScoredDocument,
 } from '../../../../src/domain/ranking/public-api.js';
 import { idSet } from '../../../helpers/doc-ids.js';
@@ -603,6 +605,166 @@ describe('Domain Ranking', () => {
         expect(results.every((r) => r.score >= 0)).toBe(true);
         expect(results[0]!.docId).toBe(1);
       });
+    });
+  });
+
+  describe(TopKCollector.name, () => {
+    const scoredDoc = (docId: number, score: number): IScoredDocument => ({
+      docId: toDocId(docId),
+      score,
+      document: { docId: toDocId(docId), source: `doc${docId}.txt`, length: 1 },
+    });
+
+    test('should have threshold -Infinity while fewer than K documents are collected', () => {
+      const collector = new TopKCollector(3);
+      expect(collector.threshold).toBe(Number.NEGATIVE_INFINITY);
+
+      collector.offer(scoredDoc(0, 5));
+      collector.offer(scoredDoc(1, 7));
+
+      expect(collector.threshold).toBe(Number.NEGATIVE_INFINITY);
+    });
+
+    test('should set the threshold to the K-th best score once K documents are collected', () => {
+      const collector = new TopKCollector(3);
+
+      collector.offer(scoredDoc(0, 5));
+      collector.offer(scoredDoc(1, 7));
+      collector.offer(scoredDoc(2, 2));
+
+      expect(collector.threshold).toBe(2);
+    });
+
+    test('should raise the threshold when a better document replaces the worst one', () => {
+      const collector = new TopKCollector(2);
+      collector.offer(scoredDoc(0, 1));
+      collector.offer(scoredDoc(1, 4));
+
+      collector.offer(scoredDoc(2, 3));
+      expect(collector.threshold).toBe(3);
+
+      collector.offer(scoredDoc(3, 9));
+      expect(collector.threshold).toBe(4);
+    });
+
+    test('should keep the threshold when a worse document is offered', () => {
+      const collector = new TopKCollector(2);
+      collector.offer(scoredDoc(0, 6));
+      collector.offer(scoredDoc(1, 4));
+
+      collector.offer(scoredDoc(2, 1));
+
+      expect(collector.threshold).toBe(4);
+      expect(ids(collector.results())).toStrictEqual([0, 1]);
+    });
+
+    test('should reject a tie with a larger DocId and accept a tie with a smaller DocId', () => {
+      const collector = new TopKCollector(1);
+      collector.offer(scoredDoc(5, 3));
+
+      collector.offer(scoredDoc(8, 3));
+      expect(ids(collector.results())).toStrictEqual([5]);
+
+      collector.offer(scoredDoc(2, 3));
+      expect(ids(collector.results())).toStrictEqual([2]);
+    });
+
+    test('should have threshold Infinity and collect nothing for K = 0', () => {
+      const collector = new TopKCollector(0);
+
+      collector.offer(scoredDoc(0, 5));
+
+      expect(collector.threshold).toBe(Number.POSITIVE_INFINITY);
+      expect(collector.results()).toStrictEqual([]);
+    });
+
+    test('should return the collected documents by score descending, then DocId ascending', () => {
+      const collector = new TopKCollector(4);
+      for (const [docId, score] of [
+        [0, 1],
+        [1, 3],
+        [2, 2],
+        [3, 3],
+        [4, 0.5],
+        [5, 2.5],
+      ] as const) {
+        collector.offer(scoredDoc(docId, score));
+      }
+
+      expect(collector.results().map((r) => [r.docId, r.score])).toStrictEqual([
+        [1, 3],
+        [3, 3],
+        [5, 2.5],
+        [2, 2],
+      ]);
+    });
+
+    test('should return fewer than K documents when fewer were offered', () => {
+      const collector = new TopKCollector(5);
+      collector.offer(scoredDoc(3, 1));
+      collector.offer(scoredDoc(1, 2));
+
+      expect(ids(collector.results())).toStrictEqual([1, 3]);
+    });
+
+    test('should not change its state when results are read', () => {
+      const collector = new TopKCollector(2);
+      collector.offer(scoredDoc(0, 1));
+      collector.offer(scoredDoc(1, 2));
+
+      collector.results().pop();
+
+      expect(ids(collector.results())).toStrictEqual([1, 0]);
+      expect(collector.threshold).toBe(1);
+    });
+  });
+
+  describe(TermScorer.name, () => {
+    const index = buildIndex(CORE_DOCS);
+
+    test('should keep unique terms with df > 0 in sorted order with their idf', () => {
+      const scorer = new TermScorer(index, ['dog', 'missing', 'cat', 'dog'], DEFAULT_K1, DEFAULT_B);
+
+      expect(scorer.termWeights).toStrictEqual([
+        { term: 'cat', idf: Math.log(1 + 2.5 / 1.5) },
+        { term: 'dog', idf: Math.log(1 + 1.5 / 2.5) },
+      ]);
+    });
+
+    test('should compute the length normalisation from the average document length', () => {
+      const scorer = new TermScorer(index, ['cat'], DEFAULT_K1, 0.5);
+
+      expect(scorer.lengthNorm(3)).toBe(1);
+      expect(scorer.lengthNorm(6)).toBe(1.5);
+    });
+
+    test('should score one term at the given position of the sorted terms', () => {
+      // idf(dog) = ln 1.6; tf = 2, norm = 1 -> ln1.6 * 4.4 / 3.2
+      const scorer = new TermScorer(index, ['dog', 'cat'], DEFAULT_K1, DEFAULT_B);
+
+      expect(scorer.termScore(1, 2, 1)).toBeCloseTo((Math.log(1.6) * 4.4) / 3.2, 12);
+      expect(scorer.termScore(0, 0, 1)).toBe(0);
+    });
+
+    test('should sum term scores in sorted term order', () => {
+      const scorer = new TermScorer(index, ['dog', 'cat'], DEFAULT_K1, DEFAULT_B);
+      const lengthNorm = scorer.lengthNorm(3);
+
+      expect(scorer.documentScore([2, 1], lengthNorm)).toBe(
+        0 + scorer.termScore(0, 2, lengthNorm) + scorer.termScore(1, 1, lengthNorm),
+      );
+      expect(scorer.documentScore([0, 0], lengthNorm)).toBe(0);
+    });
+
+    test('should give the same score bits as Bm25Ranker', () => {
+      const scorer = new TermScorer(index, ['bird', 'dog', 'cat'], DEFAULT_K1, DEFAULT_B);
+      const ranked = new Bm25Ranker(index).rank(allDocs(3), ['bird', 'dog', 'cat']);
+
+      for (const { docId, score, document } of ranked) {
+        const frequencies = scorer.termWeights.map(({ term }) => index.getTermFrequency(term, docId));
+
+        expect(scorer.documentScore(frequencies, scorer.lengthNorm(document.length))).toBe(score);
+      }
     });
   });
 });

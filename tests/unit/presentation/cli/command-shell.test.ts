@@ -39,6 +39,7 @@ function createMockEngine(overrides: Partial<ISearchEngine> = {}): ISearchEngine
       status: 'ok' as const,
       fuzzyExpansions: [],
       totalHits: 0,
+      scoredDocuments: 0,
       hits: [],
       durationMs: 0,
     })),
@@ -341,6 +342,7 @@ describe('Presentation CommandShell', () => {
           status: 'ok' as const,
           fuzzyExpansions: [],
           totalHits: 2,
+          scoredDocuments: 2,
           durationMs: 3.5,
           hits: [
             {
@@ -379,6 +381,7 @@ describe('Presentation CommandShell', () => {
           status: 'ok' as const,
           fuzzyExpansions: [],
           totalHits: 1,
+          scoredDocuments: 1,
           durationMs: 0.4,
           hits: [
             {
@@ -403,6 +406,7 @@ describe('Presentation CommandShell', () => {
           status: 'ok' as const,
           fuzzyExpansions: [],
           totalHits: 0,
+          scoredDocuments: 0,
           durationMs: 0.2,
           hits: [],
         })),
@@ -441,6 +445,7 @@ describe('Presentation CommandShell', () => {
           status: 'ok' as const,
           fuzzyExpansions: [{ term: 'catt', matches: ['cat', 'mat'] }],
           totalHits: 2,
+          scoredDocuments: 2,
           durationMs: 1.9,
           hits: [
             {
@@ -482,6 +487,7 @@ describe('Presentation CommandShell', () => {
             { term: 'matt', matches: ['mat', 'bat'] },
           ],
           totalHits: 0,
+          scoredDocuments: 0,
           durationMs: 1.0,
           hits: [],
         })),
@@ -493,6 +499,74 @@ describe('Presentation CommandShell', () => {
           'No exact match for "matt", falling back to fuzzy search...\n' +
           'Found 0 documents in 1.0 ms (fuzzy matches: "cat", "mat", "bat")\n',
       );
+    });
+
+    test('should print how many matching documents were scored when pruning skipped some', async () => {
+      const engine = createMockEngine({
+        search: vi.fn((query: string) => ({
+          query,
+          status: 'ok' as const,
+          fuzzyExpansions: [],
+          totalHits: 64,
+          scoredDocuments: 21,
+          durationMs: 2.4,
+          hits: [
+            {
+              rank: 1,
+              docId: toDocId(3),
+              source: './docs/doc003.txt',
+              score: 5.834,
+              matches: [{ term: 'people', indexedTerm: 'peopl', positions: [12] }],
+            },
+          ],
+        })),
+      });
+
+      const output = await runSingleCommand('search people OR soup', engine);
+      expect(output).toBe(
+        'Found 64 documents in 2.4 ms\n' +
+          'Scored 21 of 64 matching documents\n' +
+          '1. ./docs/doc003.txt score=5.83\n' +
+          '"people" - position 12\n',
+      );
+    });
+
+    test('should print the scored line after the fuzzy summary and for zero scored documents', async () => {
+      const engine = createMockEngine({
+        search: vi.fn((query: string) => ({
+          query,
+          status: 'ok' as const,
+          fuzzyExpansions: [{ term: 'catt', matches: ['cat'] }],
+          totalHits: 1,
+          scoredDocuments: 0,
+          durationMs: 0.5,
+          hits: [],
+        })),
+      });
+
+      const output = await runSingleCommand('search catt~', engine);
+      expect(output).toBe(
+        'No exact match for "catt", falling back to fuzzy search...\n' +
+          'Found 1 document in 0.5 ms (fuzzy matches: "cat")\n' +
+          'Scored 0 of 1 matching documents\n',
+      );
+    });
+
+    test('should not print the scored line when every matching document was scored', async () => {
+      const engine = createMockEngine({
+        search: vi.fn((query: string) => ({
+          query,
+          status: 'ok' as const,
+          fuzzyExpansions: [],
+          totalHits: 3,
+          scoredDocuments: 3,
+          durationMs: 1.0,
+          hits: [],
+        })),
+      });
+
+      const output = await runSingleCommand('search people OR soup', engine);
+      expect(output).toBe('Found 3 documents in 1.0 ms\n');
     });
   });
 
