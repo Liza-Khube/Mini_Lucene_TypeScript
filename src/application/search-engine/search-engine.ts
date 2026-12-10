@@ -266,7 +266,7 @@ export class SearchEngine implements ISearchEngine {
       throw error;
     }
 
-    const nextState = this.createState(index, bytes.length);
+    const nextState = this.createState(index, null);
     this.state = nextState;
 
     return {
