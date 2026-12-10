@@ -23,6 +23,9 @@ export function findFuzzyMatches(term: string, dictionary: IFuzzyDictionary): IF
     if (candidate === term) {
       return [{ term, distance: 0 }];
     }
+    if (Math.abs(candidate.length - term.length) > MAX_FUZZY_DISTANCE) {
+      continue;
+    }
 
     const distance = levenshteinDistance(term, candidate);
     if (distance <= MAX_FUZZY_DISTANCE) {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { InvertedIndex } from '../../../../src/data/inverted-index/public-api.js';
 import {
   MAX_FUZZY_DISTANCE,
@@ -6,6 +6,11 @@ import {
   levenshteinDistance,
 } from '../../../../src/domain/fuzzy-search/public-api.js';
 import type { IFuzzyDictionary, IFuzzyMatch } from '../../../../src/domain/fuzzy-search/public-api.js';
+
+vi.mock('../../../../src/domain/fuzzy-search/levenshtein.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../src/domain/fuzzy-search/levenshtein.js')>();
+  return { ...actual, levenshteinDistance: vi.fn(actual.levenshteinDistance) };
+});
 
 const dictionaryOf = (...terms: string[]): IFuzzyDictionary => ({ terms: () => terms });
 
@@ -259,6 +264,47 @@ describe('Domain Fuzzy search', () => {
 
       expect(matches).toHaveLength(10);
       expect(matches.every((m) => m.distance === 1)).toBe(true);
+    });
+  });
+
+  describe('length difference between the term and a candidate', () => {
+    const LONG_WORD = 'ab'.repeat(500);
+
+    test.each([
+      { name: 'a longer candidate', term: 'cat', candidate: 'cat12' },
+      { name: 'a shorter candidate', term: 'cat12', candidate: 'cat' },
+      { name: 'a candidate of a long word', term: LONG_WORD, candidate: `${LONG_WORD}xy` },
+    ])('should match $name whose length differs by exactly 2', ({ term, candidate }) => {
+      expect(findFuzzyMatches(term, dictionaryOf(candidate))).toEqual([{ term: candidate, distance: 2 }]);
+    });
+
+    test.each([
+      { name: 'a longer candidate', term: 'cat', candidate: 'cat123' },
+      { name: 'a shorter candidate', term: 'cat123', candidate: 'cat' },
+      { name: 'a candidate of a long word', term: LONG_WORD, candidate: `${LONG_WORD}xyz` },
+    ])('should not match $name whose length differs by 3', ({ term, candidate }) => {
+      expect(findFuzzyMatches(term, dictionaryOf(candidate))).toEqual([]);
+    });
+
+    test('should not compute the distance to a candidate whose length differs by more than 2', () => {
+      vi.mocked(levenshteinDistance).mockClear();
+
+      findFuzzyMatches('cat', dictionaryOf('', 'c', 'ca', 'cart', 'catch', 'cattle', 'cathedral'));
+
+      expect(vi.mocked(levenshteinDistance).mock.calls).toEqual([
+        ['cat', 'c'],
+        ['cat', 'ca'],
+        ['cat', 'cart'],
+        ['cat', 'catch'],
+      ]);
+    });
+
+    test('should not compute any distance for a very long word over a dictionary of short terms', () => {
+      const words = Array.from({ length: 3000 }, (_, i) => `term${i}`);
+      vi.mocked(levenshteinDistance).mockClear();
+
+      expect(findFuzzyMatches('a'.repeat(100_000), dictionaryOf(...words))).toEqual([]);
+      expect(levenshteinDistance).not.toHaveBeenCalled();
     });
   });
 
