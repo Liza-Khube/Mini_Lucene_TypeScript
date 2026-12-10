@@ -431,7 +431,13 @@ describe('Application SearchEngine Errors', () => {
       {
         name: 'invalid k1',
         options: { k1: -1 },
-        expectedMessage: 'k1 must be a non-negative finite number, got -1',
+        expectedMessage: 'k1 must be a finite number between 0 and 1000000, got -1',
+      },
+      {
+        name: 'k1 above the limit',
+        options: { k1: Number.MAX_VALUE, b: 1 },
+        expectedMessage:
+          'k1 must be a finite number between 0 and 1000000, got 1.7976931348623157e+308',
       },
       {
         name: 'invalid b',

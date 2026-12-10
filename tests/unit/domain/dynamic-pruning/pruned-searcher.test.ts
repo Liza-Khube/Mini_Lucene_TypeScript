@@ -134,7 +134,10 @@ describe('Domain Dynamic Pruning searcher', () => {
       );
 
       test.each([
-        { options: { k1: -1 }, expectedMessage: 'k1 must be a non-negative finite number, got -1' },
+        {
+          options: { k1: -1 },
+          expectedMessage: 'k1 must be a finite number between 0 and 1000000, got -1',
+        },
         { options: { b: 2 }, expectedMessage: 'b must be a finite number between 0 and 1, got 2' },
       ])('should throw RangeError for BM25 options $options', ({ options, expectedMessage }) => {
         const caught = captureError(() => new PrunedSearcher(buildIndex(SAMPLE_DOCS), options));

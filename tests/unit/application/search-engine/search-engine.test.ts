@@ -32,6 +32,20 @@ describe('Application SearchEngine', () => {
       expect(engine.search('people').hits).toStrictEqual(snapshotEngine.search('people').hits);
     });
 
+    test('should find every matching document with finite scores at the largest accepted k1', () => {
+      const engine = new SearchEngine({ bm25: { k1: 1e6, b: 1 } });
+      engine.indexDocuments([
+        { source: 'a.txt', rawText: 'cat dog' },
+        { source: 'b.txt', rawText: 'cat cat bird' },
+      ]);
+
+      const result = engine.search('cat');
+
+      expect(result.totalHits).toBe(2);
+      expect(result.hits.map((hit) => hit.source)).toStrictEqual(['b.txt', 'a.txt']);
+      expect(result.hits.every((hit) => Number.isFinite(hit.score))).toBe(true);
+    });
+
     test('should measure positive durationMs using the injected clock', () => {
       const times = [100, 107.5, 200, 203.25];
       let call = 0;

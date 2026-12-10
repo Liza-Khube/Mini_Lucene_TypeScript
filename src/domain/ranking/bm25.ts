@@ -1,9 +1,10 @@
 export const DEFAULT_K1 = 1.2;
 export const DEFAULT_B = 0.75;
+export const MAX_K1 = 1e6;
 
 export function validateBm25Parameters(k1: number, b: number): void {
-  if (!Number.isFinite(k1) || k1 < 0) {
-    throw new RangeError(`k1 must be a non-negative finite number, got ${k1}`);
+  if (!Number.isFinite(k1) || k1 < 0 || k1 > MAX_K1) {
+    throw new RangeError(`k1 must be a finite number between 0 and ${MAX_K1}, got ${k1}`);
   }
   if (!Number.isFinite(b) || b < 0 || b > 1) {
     throw new RangeError(`b must be a finite number between 0 and 1, got ${b}`);
