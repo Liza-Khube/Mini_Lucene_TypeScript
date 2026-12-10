@@ -83,6 +83,14 @@ function sortBySource(documents: readonly IDocumentInput[]): IDocumentInput[] {
   return [...documents].sort((a, b) => compareUtf16CodeUnits(a.source, b.source));
 }
 
+function assertWellFormedSources(documents: readonly IDocumentInput[]): void {
+  for (const { source } of documents) {
+    if (!source.isWellFormed()) {
+      throw new RangeError(`Document source "${source}" is not well-formed Unicode`);
+    }
+  }
+}
+
 export class SearchEngine implements ISearchEngine {
   private readonly textAnalyzer = new TextAnalyzer();
   private readonly defaultTopK: number;
@@ -307,6 +315,7 @@ export class SearchEngine implements ISearchEngine {
   }
 
   private analyze(documents: readonly IDocumentInput[]): IIndexDocument[] {
+    assertWellFormedSources(documents);
     return documents.map((doc) => ({
       source: doc.source,
       tokens: this.textAnalyzer.analyze(doc.rawText),

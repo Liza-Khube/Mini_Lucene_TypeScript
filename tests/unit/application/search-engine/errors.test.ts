@@ -475,6 +475,44 @@ describe('Application SearchEngine Errors', () => {
         expect(caught).toMatchObject({ message: 'topK must be a non-negative integer, got -1' });
       }
     });
+
+    test.each([
+      { method: 'indexDocuments', source: '\uD800.txt' },
+      { method: 'indexDocuments', source: 'note\uDC00.txt' },
+      { method: 'addDocuments', source: '\uD800.txt' },
+      { method: 'addDocuments', source: 'note\uDC00.txt' },
+    ] as const)(
+      'should throw RangeError from $method for a source with an unpaired surrogate and keep the previous index',
+      ({ method, source }) => {
+        const engine = new SearchEngine({ clock: () => 0 });
+        engine.indexDocuments(README_CORPUS);
+        const statsBefore = engine.stats();
+        const searchBefore = engine.search('people');
+
+        let caught: unknown;
+        try {
+          engine[method]([
+            { source: 'fresh.txt', rawText: 'people' },
+            { source, rawText: 'people' },
+          ]);
+        } catch (error: unknown) {
+          caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(RangeError);
+        expect(caught).toMatchObject({ message: `Document source "${source}" is not well-formed Unicode` });
+        expect(engine.stats()).toStrictEqual(statsBefore);
+        expect(engine.search('people')).toStrictEqual(searchBefore);
+      },
+    );
+
+    test('should accept a source with a surrogate pair and report its size in stats', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([{ source: '😀.txt', rawText: 'people' }]);
+
+      expect(engine.stats()).toMatchObject({ documentCount: 1, indexSizeBytes: expect.any(Number) });
+      expect(engine.search('people').hits.map((hit) => hit.source)).toStrictEqual(['😀.txt']);
+    });
   });
 
   describe('re-exported domain and data errors', () => {
