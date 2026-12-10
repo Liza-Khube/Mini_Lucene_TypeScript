@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { stem } from '../../../../src/domain/text-analyzer/public-api.js';
 
 type Case = [input: string, expected: string];
+type RuleCase = [suffix: string, input: string, expected: string];
 
 describe('Domain TextAnalyzer PorterStemmer', () => {
   describe('step 1a: plurals (sses, ies, ss, s)', () => {
@@ -88,7 +89,6 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
 
     // Equivalent survivors in Porter rules (verified against voc.txt and synthetic bases):
     // - ['fulness', '']: Step 2 fires only when measure(base) > 0, producing base+'ful'; Step 3 always strips 'ful' when measure(base) > 0.
-    // - Step 4 'ement' -> '': empty suffix has measure('') = 0 so it falls through to 'ment', leaving base+'e' (measure unchanged), and Step 5a always strips trailing 'e' when measure > 1.
     test.each<Case>([
       ['operational', 'oper'], // Step 2 ational->ate (operate -> Step 4 oper); without it: tional->tion -> operat
       ['realization', 'realiz'], // Step 2 ization->ize (realize, m(real)=1 so Step 4 keeps it -> Step 5a realiz)
@@ -115,25 +115,28 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
   });
 
   describe('step 4: suffix removal when m > 1', () => {
-    test.each<Case>([
-      ['revival', 'reviv'],
-      ['allowance', 'allow'],
-      ['inference', 'infer'],
-      ['airliner', 'airlin'],
-      ['gyroscopic', 'gyroscop'],
-      ['adjustable', 'adjust'],
-      ['defensible', 'defens'],
-      ['irritant', 'irrit'],
-      ['replacement', 'replac'],
-      ['adjustment', 'adjust'],
-      ['dependent', 'depend'],
-      ['adoption', 'adopt'],
-      ['homologou', 'homolog'],
-      ['communism', 'commun'],
-      ['activate', 'activ'],
-      ['effective', 'effect'],
-      ['bowdlerize', 'bowdler'],
-    ])('should stem %s to %s', (input, expected) => {
+    test.each<RuleCase>([
+      ['al', 'revival', 'reviv'],
+      ['ance', 'allowance', 'allow'],
+      ['ence', 'inference', 'infer'],
+      ['er', 'airliner', 'airlin'],
+      ['ic', 'gyroscopic', 'gyroscop'],
+      ['able', 'adjustable', 'adjust'],
+      ['ible', 'defensible', 'defens'],
+      ['ant', 'irritant', 'irrit'],
+      ['ement', 'replacement', 'replac'],
+      ['ement', 'disagreement', 'disagr'],
+      ['ment', 'adjustment', 'adjust'],
+      ['ent', 'dependent', 'depend'],
+      ['ion', 'adoption', 'adopt'],
+      ['ou', 'homologou', 'homolog'],
+      ['ism', 'communism', 'commun'],
+      ['ate', 'activate', 'activ'],
+      ['iti', 'angulariti', 'angular'],
+      ['ous', 'dangerously', 'danger'],
+      ['ive', 'effective', 'effect'],
+      ['ize', 'bowdlerize', 'bowdler'],
+    ])('should remove -%s: %s → %s', (_suffix, input, expected) => {
       expect(stem(input)).toBe(expected);
     });
 

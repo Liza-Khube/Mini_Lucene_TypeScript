@@ -315,7 +315,7 @@ score(D, Q) = Σ idf(t) · tf(t, D) · (k1 + 1) / (tf(t, D) + k1 · (1 − b + b
 
 Задокументовані еквівалентні мутанти та припустимі вцілілі мутанти (final score > 90% total / > 90% covered):
 
-● `porter-stemmer.ts`: заміна `['fulness', 'ful']` на `['fulness', '']` у Step 2 (Step 3 завжди прибирає `'ful'` за `measure(base) > 0`), `'ousness'` → `''` у Step 2 (Step 3 так само прибирає `'ness'`), `'ement'` → `''` у Step 4 (`measure('') = 0` пропускає правило до `'ment'`, а Step 5a прибирає кінцеве `'e'` при `measure > 1`), короткодовжинні перевірки у `endsWithCvc`/`endsWithDoubleConsonant`, межа циклу в `measure` та сортування `byLongestSuffix`/`STEP4_RULES` (правила вже впорядковані за спаданням довжини);
+● `porter-stemmer.ts`: заміна `['fulness', 'ful']` на `['fulness', '']` у Step 2 (Step 3 завжди прибирає `'ful'` за `measure(base) > 0`), `'ousness'` → `''` у Step 2 (Step 3 так само прибирає `'ness'`), короткодовжинні перевірки у `endsWithCvc`/`endsWithDoubleConsonant`, межа циклу в `measure` та сортування `byLongestSuffix`/`STEP4_RULES` (правила вже впорядковані за спаданням довжини);
 
 ● `query-lexer.ts`: `terms.length > 1` → `>= 1` після гілки `terms.length === 1`, а також межа циклу читання слова;
 
