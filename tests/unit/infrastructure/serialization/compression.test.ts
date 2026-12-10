@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  BinaryWriter,
   MAX_VARINT_BYTES,
   MalformedDataError,
   crc32,
@@ -161,6 +162,11 @@ describe('Infrastructure Compression', () => {
       { name: 'unfinished multi-byte varint', bytes: [0xff, 0xff], offset: 0 },
       { name: 'offset at the end of input', bytes: [0x01], offset: 1 },
       { name: 'unfinished varint after an offset', bytes: [0x01, 0x80], offset: 1 },
+      {
+        name: 'input that ends after MAX_VARINT_BYTES - 1 continuation bytes',
+        bytes: Array<number>(MAX_VARINT_BYTES - 1).fill(0xff),
+        offset: 0,
+      },
     ])('should throw MalformedDataError for $name', ({ bytes, offset }) => {
       expect(() => decodeVarint(bytesOf(...bytes), offset)).toThrow(MalformedDataError);
       expect(() => decodeVarint(bytesOf(...bytes), offset)).toThrow(
@@ -210,6 +216,37 @@ describe('Infrastructure Compression', () => {
       expect(() => decodeVarint(bytesOf(0x01, 0x02), offset)).toThrow(
         `Offset must be an integer in [0, 2], got ${offset}`,
       );
+    });
+  });
+
+  describe('BinaryWriter.writeVarint', () => {
+    test.each([
+      { value: 0, expected: [0x00] },
+      { value: 300, expected: [0xac, 0x02] },
+      { value: MAX_SAFE, expected: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f] },
+    ])('should append $value as $expected after the bytes already written', ({ value, expected }) => {
+      const writer = new BinaryWriter();
+      writer.writeByte(0x2a);
+
+      writer.writeVarint(value);
+
+      expect([...writer.view()]).toStrictEqual([0x2a, ...expected]);
+    });
+
+    test.each([
+      { name: 'negative', value: -1 },
+      { name: 'fractional', value: 1.5 },
+      { name: 'NaN', value: Number.NaN },
+      { name: 'unsafe integer 2^53', value: 2 ** 53 },
+    ])('should throw RangeError for a $name value and write nothing', ({ value }) => {
+      const writer = new BinaryWriter();
+      writer.writeByte(0x2a);
+
+      expect(() => writer.writeVarint(value)).toThrow(RangeError);
+      expect(() => writer.writeVarint(value)).toThrow(
+        `Varint value must be a non-negative safe integer, got ${value}`,
+      );
+      expect([...writer.view()]).toStrictEqual([0x2a]);
     });
   });
 
