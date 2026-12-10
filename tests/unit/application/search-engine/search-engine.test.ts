@@ -393,6 +393,63 @@ describe('Application SearchEngine', () => {
       ]);
     });
 
+    test('should score a document found only through NOT in a mixed query by the positive query terms it contains', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'a.txt', rawText: 'dog' },
+        { source: 'b.txt', rawText: 'cat dog red green blue yellow silver white brown black' },
+        { source: 'c.txt', rawText: 'cat' },
+      ]);
+      const idf = Math.log(1 + 1.5 / 2.5);
+      const termScore = (length: number): number =>
+        (idf * 2.2) / (1 + 1.2 * (0.25 + 0.75 * (length / 4)));
+
+      const result = engine.search('NOT cat OR (cat AND dog)');
+      const topOne = engine.search('NOT cat OR (cat AND dog)', { topK: 1 });
+
+      expect(result.hits.map(({ source, matches }) => ({ source, matches }))).toStrictEqual([
+        { source: 'a.txt', matches: [{ term: 'dog', indexedTerm: 'dog', positions: [1] }] },
+        {
+          source: 'b.txt',
+          matches: [
+            { term: 'cat', indexedTerm: 'cat', positions: [1] },
+            { term: 'dog', indexedTerm: 'dog', positions: [2] },
+          ],
+        },
+      ]);
+      expect(result.hits[0]!.score).toBeCloseTo(termScore(1), 10);
+      expect(result.hits[1]!.score).toBeCloseTo(2 * termScore(10), 10);
+      expect(result.hits.map((hit) => hit.score.toFixed(4))).toStrictEqual(['0.6780', '0.5825']);
+      expect(topOne.hits.map((hit) => hit.source)).toStrictEqual(['a.txt']);
+    });
+
+    test('should score 0 a document found only through NOT in a mixed query when it has no positive query term', () => {
+      const engine = new SearchEngine();
+      engine.indexDocuments([
+        { source: 'a.txt', rawText: 'bird' },
+        { source: 'b.txt', rawText: 'cat dog' },
+        { source: 'c.txt', rawText: 'cat' },
+      ]);
+      const catIdf = Math.log(1 + 1.5 / 2.5);
+      const dogIdf = Math.log(1 + 2.5 / 1.5);
+      const lengthNorm = 1.2 * (0.25 + 0.75 * (2 / (4 / 3)));
+
+      const result = engine.search('NOT cat OR (cat AND dog)');
+
+      expect(result.hits.map(({ source, matches }) => ({ source, matches }))).toStrictEqual([
+        {
+          source: 'b.txt',
+          matches: [
+            { term: 'cat', indexedTerm: 'cat', positions: [1] },
+            { term: 'dog', indexedTerm: 'dog', positions: [2] },
+          ],
+        },
+        { source: 'a.txt', matches: [] },
+      ]);
+      expect(result.hits[0]!.score).toBeCloseTo(((catIdf + dogIdf) * 2.2) / (1 + lengthNorm), 10);
+      expect(result.hits[1]!.score).toBe(0);
+    });
+
     test('should treat double negation as a positive match in hits and matches', () => {
       const engine = new SearchEngine();
       engine.indexDocuments([
