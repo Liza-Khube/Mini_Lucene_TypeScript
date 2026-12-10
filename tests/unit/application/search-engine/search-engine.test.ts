@@ -1188,9 +1188,7 @@ describe('Application SearchEngine', () => {
       }
     });
 
-    test('should accept a relative file path', async () => {
-      if (!canUseRelativeTmpPath) return;
-
+    test.skipIf(!canUseRelativeTmpPath)('should accept a relative file path', async () => {
       const temp = await createTempCorpus({});
       try {
         const relativePath = relative(process.cwd(), join(temp.dirPath, 'relative.bin'));
