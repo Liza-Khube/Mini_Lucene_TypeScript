@@ -85,13 +85,13 @@ export function runBlockMaxWand(
     if (!isCompetitive(blockBoundSum(live, last, pivotDoc), threshold)) {
       advanceAll(live, last + 1, skipTarget(live, last, pivotDoc));
     } else if (live[0]!.docId === pivotDoc) {
-      scorer.begin(pivotDoc);
+      const candidate = scorer.begin(pivotDoc);
       for (let i = 0; i <= last; i += 1) {
         const cursor = live[i]!;
-        scorer.add(cursor.termIndex, cursor.termFrequency);
+        candidate.add(cursor.termIndex, cursor.termFrequency);
         cursor.next();
       }
-      collector.offer(scorer.finish());
+      collector.offer(candidate.finish());
       scoredDocuments += 1;
     } else {
       advanceAll(live, pivot, pivotDoc);

@@ -69,13 +69,13 @@ class MaxScoreSearch {
   }
 
   private scoreCandidate(candidate: number, threshold: number): boolean {
-    this.scorer.begin(candidate);
+    const scoring = this.scorer.begin(candidate);
     let partialScore = 0;
 
     for (let i = this.firstEssential; i < this.cursors.length; i += 1) {
       const cursor = this.cursors[i]!;
       if (cursor.docId === candidate) {
-        partialScore += this.scorer.add(cursor.termIndex, cursor.termFrequency);
+        partialScore += scoring.add(cursor.termIndex, cursor.termFrequency);
         cursor.next();
       }
     }
@@ -87,11 +87,11 @@ class MaxScoreSearch {
       const cursor = this.cursors[i]!;
       cursor.advanceTo(candidate);
       if (cursor.docId === candidate) {
-        partialScore += this.scorer.add(cursor.termIndex, cursor.termFrequency);
+        partialScore += scoring.add(cursor.termIndex, cursor.termFrequency);
       }
     }
 
-    this.collector.offer(this.scorer.finish());
+    this.collector.offer(scoring.finish());
     return true;
   }
 }
