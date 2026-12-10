@@ -195,6 +195,13 @@ function evaluateNaive(
   }
 }
 
+function toCollection(texts: readonly string[]): Array<{ source: string; rawText: string }> {
+  return texts.map((rawText, idx) => ({
+    source: `doc-${String(idx).padStart(2, '0')}.txt`,
+    rawText,
+  }));
+}
+
 const collectionArb: fc.Arbitrary<Array<{ source: string; rawText: string }>> = fc
   .array(
     fc.oneof(
@@ -204,11 +211,28 @@ const collectionArb: fc.Arbitrary<Array<{ source: string; rawText: string }>> = 
     ),
     { minLength: 6, maxLength: 18 },
   )
-  .map((texts) =>
-    texts.map((rawText, idx) => ({
-      source: `doc-${String(idx).padStart(2, '0')}.txt`,
-      rawText,
-    })),
+  .map(toCollection);
+
+const cutPhraseCaseArb: fc.Arbitrary<{
+  docs: Array<{ source: string; rawText: string }>;
+  spec: SpecNode;
+}> = fc
+  .array(fc.array(searchableWordArb, { minLength: 3, maxLength: 12 }), {
+    minLength: 2,
+    maxLength: 8,
+  })
+  .chain((documents) =>
+    fc
+      .tuple(fc.nat({ max: documents.length - 1 }), fc.integer({ min: 2, max: 4 }), fc.nat())
+      .map(([docIndex, size, start]) => {
+        const words = documents[docIndex]!;
+        const length = Math.min(size, words.length);
+        const from = start % (words.length - length + 1);
+        return {
+          docs: toCollection(documents.map((doc) => doc.join(' '))),
+          spec: { type: 'phrase', words: words.slice(from, from + length) },
+        };
+      }),
   );
 
 function expectNaiveMatches(
@@ -249,6 +273,28 @@ describe('Property QueryExecutor', () => {
       }),
       FC_ENGINE_PARAMS,
     );
+  });
+
+  test('matches naive evaluation for phrases of consecutive words cut from the indexed documents', () => {
+    let generated = 0;
+    let matching = 0;
+
+    fc.assert(
+      fc.property(cutPhraseCaseArb, ({ docs, spec }) => {
+        const engine = new SearchEngine({ clock: () => 0 });
+        engine.indexDocuments(docs);
+        const expected = evaluateNaive(spec, docs.map((d) => tokenize(d.rawText)));
+
+        generated += 1;
+        if (expected !== 'vanished' && expected.includes(true)) {
+          matching += 1;
+        }
+        expectNaiveMatches(engine, docs, spec);
+      }),
+      FC_ENGINE_PARAMS,
+    );
+
+    expect(matching).toBeGreaterThanOrEqual(0.9 * generated);
   });
 
   test('matches naive evaluation on an index of several segments with deleted documents', () => {

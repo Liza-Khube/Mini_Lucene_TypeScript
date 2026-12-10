@@ -327,6 +327,19 @@ describe('Domain QueryExecutor', () => {
         expect(run(phrase('red', 'green', 'blue'), rarestLastIndex)).toStrictEqual([0]);
       });
 
+      test('should match a three-term phrase whose terms are checked in a different order than they appear', () => {
+        const index = buildIndex([
+          'yellow blue green blue green red',
+          'blue blue green blue red yellow green red',
+          'yellow yellow pink green blue green yellow yellow green red',
+          'red green yellow yellow blue green blue green',
+          'pink green blue red pink yellow',
+          'red pink green green blue yellow green',
+        ]);
+
+        expect(run(phrase('blue', 'red', 'pink'), index)).toStrictEqual([4]);
+      });
+
       test('should match a three-term phrase when its rarest term is the first one', () => {
         const rarestFirstIndex = buildIndex(['blue green red', 'green red', 'red']);
 
