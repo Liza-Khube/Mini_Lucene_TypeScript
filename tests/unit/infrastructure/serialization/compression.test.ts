@@ -250,6 +250,28 @@ describe('Infrastructure Compression', () => {
     });
   });
 
+  describe('BinaryWriter buffer growth', () => {
+    test('should keep a byte written by writeByte when the buffer is full', () => {
+      const writer = new BinaryWriter();
+      const filled = Array<number>(256).fill(0x11);
+      writer.writeBytes(filled);
+
+      writer.writeByte(0x2a);
+
+      expect([...writer.toUint8Array()]).toStrictEqual([...filled, 0x2a]);
+    });
+
+    test('should keep all four bytes written by writeUint32LE across the end of the buffer', () => {
+      const writer = new BinaryWriter();
+      const filled = Array<number>(254).fill(0x11);
+      writer.writeBytes(filled);
+
+      writer.writeUint32LE(0x01020304);
+
+      expect([...writer.toUint8Array()]).toStrictEqual([...filled, 0x04, 0x03, 0x02, 0x01]);
+    });
+  });
+
   describe('deltaEncode', () => {
     test.each([
       { values: [], expected: [] },
