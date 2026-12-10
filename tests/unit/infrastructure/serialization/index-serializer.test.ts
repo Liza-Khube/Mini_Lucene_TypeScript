@@ -416,7 +416,9 @@ describe('Infrastructure IndexSerializer', () => {
       const error = catchError(() => deserializeIndex(bytes));
 
       expect(error).toBeInstanceOf(CorruptedIndexError);
-      expect((error as Error).message).toMatch(message);
+      expect(error).toMatchObject({
+        message: typeof message === 'string' ? expect.stringContaining(message) : expect.stringMatching(message),
+      });
       return error;
     };
 
@@ -480,9 +482,8 @@ describe('Infrastructure IndexSerializer', () => {
         /Invalid UTF-8 string at offset 7/,
       );
 
-      const cause = (error as Error).cause;
-      expect(cause).toBeInstanceOf(MalformedDataError);
-      expect((cause as Error).cause).toBeInstanceOf(TypeError);
+      expect(error).toMatchObject({ cause: expect.any(MalformedDataError) });
+      expect(error).toHaveProperty('cause.cause', expect.any(TypeError));
     });
 
     test('should reject a non-canonical varint inside the body', () => {
@@ -495,7 +496,7 @@ describe('Infrastructure IndexSerializer', () => {
         'Document source "a" is already indexed',
       );
 
-      expect((error as Error).cause).toBeInstanceOf(DuplicateSourceError);
+      expect(error).toMatchObject({ cause: expect.any(DuplicateSourceError) });
     });
 
     test.each([
@@ -537,7 +538,7 @@ describe('Infrastructure IndexSerializer', () => {
         'invalid document ids for term "cat": Gap at index 1 must be a positive safe integer, got 0',
       );
 
-      expect((error as Error).cause).toBeInstanceOf(RangeError);
+      expect(error).toMatchObject({ cause: expect.any(RangeError) });
     });
 
     test('should reject a posting for a document that does not exist', () => {
@@ -586,7 +587,7 @@ describe('Infrastructure IndexSerializer', () => {
         /Invalid token position 0/,
       );
 
-      expect((error as Error).cause).toBeInstanceOf(InvalidTokenPositionError);
+      expect(error).toMatchObject({ cause: expect.any(InvalidTokenPositionError) });
     });
 
     test('should reject two terms that occupy the same position in one document', () => {
@@ -601,7 +602,7 @@ describe('Infrastructure IndexSerializer', () => {
         /Invalid token position 4/,
       );
 
-      expect((error as Error).cause).toBeInstanceOf(InvalidTokenPositionError);
+      expect(error).toMatchObject({ cause: expect.any(InvalidTokenPositionError) });
     });
 
     test.each([

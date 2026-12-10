@@ -294,8 +294,8 @@ describe('Application SearchEngine Errors', () => {
         expect(error).toMatchObject({
           filePath,
           message: `Cannot load index file "${filePath}": ${detail}`,
+          cause: expect.any(CorruptedIndexError),
         });
-        expect((error as Error).cause).toBeInstanceOf(CorruptedIndexError);
         expect(engine.isIndexed).toBe(false);
       } finally {
         await temp.cleanup();
@@ -319,10 +319,10 @@ describe('Application SearchEngine Errors', () => {
         const error = await catchAsync(engine.load(filePath));
 
         expect(error).toBeInstanceOf(IndexFileError);
-        expect((error as Error).message).toBe(
-          `Cannot load index file "${filePath}": Corrupted index data: checksum mismatch`,
-        );
-        expect((error as Error).cause).toBeInstanceOf(CorruptedIndexError);
+        expect(error).toMatchObject({
+          message: `Cannot load index file "${filePath}": Corrupted index data: checksum mismatch`,
+          cause: expect.any(CorruptedIndexError),
+        });
         expect(engine.stats().documentCount).toBe(1);
         expect(engine.stats()).not.toStrictEqual(statsBefore);
         expect(engine.search('persistent').hits.map((hit) => hit.source)).toStrictEqual(['keep.txt']);
@@ -344,7 +344,7 @@ describe('Application SearchEngine Errors', () => {
         const error = await catchAsync(new SearchEngine().load(filePath));
 
         expect(error).toBeInstanceOf(IndexFileError);
-        expect((error as Error).cause).toBeInstanceOf(CorruptedIndexError);
+        expect(error).toMatchObject({ cause: expect.any(CorruptedIndexError) });
       } finally {
         await temp.cleanup();
       }
@@ -398,14 +398,13 @@ describe('Application SearchEngine Errors', () => {
       const engine = new SearchEngine();
       engine.indexDocuments(README_CORPUS);
 
-      for (const [action, prefix] of [
-        [() => engine.save(invalidPath), 'Cannot write index file'],
-        [() => engine.load(invalidPath), 'Cannot read index file'],
+      for (const [action, message] of [
+        [() => engine.save(invalidPath), /^Cannot write index file "invalid\0path\.bin": /],
+        [() => engine.load(invalidPath), /^Cannot read index file "invalid\0path\.bin": /],
       ] as const) {
         const error = await catchAsync(action());
         expect(error).toBeInstanceOf(IndexFileError);
-        expect(error).toMatchObject({ filePath: invalidPath });
-        expect((error as Error).message.startsWith(`${prefix} "${invalidPath}": `)).toBe(true);
+        expect(error).toMatchObject({ filePath: invalidPath, message: expect.stringMatching(message) });
         expect(error).toHaveProperty('cause');
       }
     });
