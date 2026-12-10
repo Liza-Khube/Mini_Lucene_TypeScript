@@ -86,7 +86,7 @@ export async function writeIndexFile(filePath: string, bytes: Uint8Array): Promi
     await rename(tempPath, filePath);
   } catch (error: unknown) {
     if (createdTempFile) {
-      await rm(tempPath, { force: true }).catch(() => undefined);
+      await rm(tempPath).catch(() => undefined);
     }
     throw toWriteError(filePath, error);
   }
