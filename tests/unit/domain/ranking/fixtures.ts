@@ -1,6 +1,7 @@
 import { toDocId, type DocId } from '../../../../src/data/inverted-index/public-api.js';
 import {
   Bm25Ranker,
+  MAX_K1,
   type IBm25Options,
   type IScoredDocument,
   type IScoringIndex,
@@ -12,21 +13,39 @@ interface InvalidBm25OptionsCase {
   readonly expectedMessage: string;
 }
 
+function nextDoubleAbove(value: number): number {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  view.setBigUint64(0, view.getBigUint64(0) + 1n);
+  return view.getFloat64(0);
+}
+
 export const INVALID_BM25_OPTIONS_CASES: readonly InvalidBm25OptionsCase[] = [
   {
     name: 'negative k1',
     options: { k1: -1 },
-    expectedMessage: 'k1 must be a non-negative finite number, got -1',
+    expectedMessage: 'k1 must be a finite number between 0 and 1000000, got -1',
   },
   {
     name: 'NaN k1',
     options: { k1: Number.NaN },
-    expectedMessage: 'k1 must be a non-negative finite number, got NaN',
+    expectedMessage: 'k1 must be a finite number between 0 and 1000000, got NaN',
   },
   {
     name: 'Infinity k1',
     options: { k1: Number.POSITIVE_INFINITY },
-    expectedMessage: 'k1 must be a non-negative finite number, got Infinity',
+    expectedMessage: 'k1 must be a finite number between 0 and 1000000, got Infinity',
+  },
+  {
+    name: 'k1 just above MAX_K1',
+    options: { k1: nextDoubleAbove(MAX_K1) },
+    expectedMessage: 'k1 must be a finite number between 0 and 1000000, got 1000000.0000000001',
+  },
+  {
+    name: 'Number.MAX_VALUE k1',
+    options: { k1: Number.MAX_VALUE },
+    expectedMessage:
+      'k1 must be a finite number between 0 and 1000000, got 1.7976931348623157e+308',
   },
   {
     name: 'b below 0',

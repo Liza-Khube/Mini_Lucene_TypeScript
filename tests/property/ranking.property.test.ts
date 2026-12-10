@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { SearchEngine } from '../../src/application/search-engine/public-api.js';
 import { toDocId, type DocId } from '../../src/data/inverted-index/public-api.js';
-import { Bm25Ranker, type IScoringIndex } from '../../src/domain/ranking/public-api.js';
+import { Bm25Ranker, MAX_K1, type IScoringIndex } from '../../src/domain/ranking/public-api.js';
 import { FC_ENGINE_PARAMS } from './arbitraries.js';
 
 const finiteNonNegDouble = (max: number): fc.Arbitrary<number> =>
@@ -13,7 +13,9 @@ const finiteNonNegDouble = (max: number): fc.Arbitrary<number> =>
 const validK1Arb = fc.oneof(
   fc.constant(0),
   fc.constant(1.2),
+  fc.constant(MAX_K1),
   finiteNonNegDouble(10),
+  fc.double({ min: 1, max: MAX_K1, noNaN: true, noDefaultInfinity: true }),
 );
 
 const validBArb = fc.oneof(

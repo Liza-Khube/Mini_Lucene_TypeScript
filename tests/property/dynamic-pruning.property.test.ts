@@ -15,7 +15,7 @@ import {
 } from '../../src/domain/dynamic-pruning/public-api.js';
 import type { ExecutableQueryNode } from '../../src/domain/query-analyzer/public-api.js';
 import { QueryExecutor } from '../../src/domain/query-executor/public-api.js';
-import { Bm25Ranker, TermScorer } from '../../src/domain/ranking/public-api.js';
+import { Bm25Ranker, MAX_K1, TermScorer } from '../../src/domain/ranking/public-api.js';
 import {
   FC_ENGINE_PARAMS,
   FC_PARAMS,
@@ -32,7 +32,13 @@ const finiteDouble = (min: number, max: number): fc.Arbitrary<number> =>
     .double({ min, max, noNaN: true, noDefaultInfinity: true })
     .map((v) => (Object.is(v, -0) ? 0 : v));
 
-const k1Arb = fc.oneof(fc.constant(0), fc.constant(1.2), finiteDouble(0, 5));
+const k1Arb = fc.oneof(
+  fc.constant(0),
+  fc.constant(1.2),
+  fc.constant(MAX_K1),
+  finiteDouble(0, 5),
+  finiteDouble(1, MAX_K1),
+);
 const bArb = fc.oneof(fc.constant(0), fc.constant(0.75), fc.constant(1), finiteDouble(0, 1));
 const blockSizeArb = fc.constantFrom(1, 2, 3, 128);
 

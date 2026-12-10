@@ -5,6 +5,7 @@ import {
   Bm25Ranker,
   DEFAULT_B,
   DEFAULT_K1,
+  MAX_K1,
   TermScorer,
   TopKCollector,
   type IScoredDocument,
@@ -38,6 +39,10 @@ describe('Domain Ranking', () => {
 
     test('should set default b to 0.75', () => {
       expect(DEFAULT_B).toBe(0.75);
+    });
+
+    test('should limit k1 to 1e6', () => {
+      expect(MAX_K1).toBe(1e6);
     });
   });
 
@@ -266,6 +271,20 @@ describe('Domain Ranking', () => {
         expect(Number.isFinite(results[1]!.score)).toBe(true);
         expect(results[0]!.score).toBeCloseTo(Math.log(2), 10);
         expect(results[1]!.score).toBe(0);
+      });
+
+      test('should accept k1 = MAX_K1 and keep scores finite for a document with a large tf', () => {
+        const largeTfIndex = buildIndex([repeat('cat', 2000), ['cat', 'pad']]);
+        const idf = Math.log(1 + 0.5 / 2.5);
+        const avgdl = 2002 / 2;
+        const expectedScore = (tf: number, length: number): number =>
+          (idf * tf * (MAX_K1 + 1)) / (tf + MAX_K1 * (length / avgdl));
+
+        const results = run(largeTfIndex, allDocs(2), ['cat'], { k1: MAX_K1, b: 1 });
+
+        expect(ids(results)).toStrictEqual([0, 1]);
+        expect(results[0]!.score).toBeCloseTo(expectedScore(2000, 2000), 6);
+        expect(results[1]!.score).toBeCloseTo(expectedScore(1, 2), 6);
       });
 
       test('should tie equal-tf documents of different lengths in DocId order when b=0', () => {

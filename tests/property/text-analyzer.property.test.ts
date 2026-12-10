@@ -144,12 +144,11 @@ describe('Property TextAnalyzer', () => {
           engine.indexDocuments(docs);
 
           const wordResult = engine.search(word);
+          const phraseResult = engine.search(`"${word}"`);
+
           if (tokens.length === 0) {
             expect(wordResult.status).toBe('empty-query');
-            return;
           }
-
-          const phraseResult = engine.search(`"${word}"`);
           expect(wordResult.status).toBe(phraseResult.status);
           expect(wordResult.totalHits).toBe(phraseResult.totalHits);
           expect(wordResult.hits).toStrictEqual(phraseResult.hits);
