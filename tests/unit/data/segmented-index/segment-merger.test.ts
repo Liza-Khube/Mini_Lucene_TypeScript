@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { SegmentedIndexReader } from '../../../../src/data/segmented-index/public-api.js';
-import { mergeSegments } from '../../../../src/data/segmented-index/segment-merger.js';
+import { mergeSegments, mergeUntilStable } from '../../../../src/data/segmented-index/segment-merger.js';
+import type { IMergeRange, ISegmentEntry } from '../../../../src/data/segmented-index/types.js';
 import { entryOf, segmentContent, segmentOf, viewSnapshot, type DocSpec } from './fixtures.js';
 
 const A_DOCS: readonly DocSpec[] = [
@@ -102,5 +103,63 @@ describe('Data SegmentedIndex mergeSegments', () => {
     const after = new SegmentedIndexReader([entryOf(mergeSegments(entries))]);
 
     expect(viewSnapshot(after)).toStrictEqual(viewSnapshot(before));
+  });
+});
+
+describe('Data SegmentedIndex mergeUntilStable', () => {
+  const entries = [entryOf(segmentOf(...A_DOCS), [1]), entryOf(segmentOf(...B_DOCS))];
+
+  const rangesThenStop = (count: number) => {
+    let left = count;
+    return (): IMergeRange | null => {
+      left -= 1;
+      return left >= 0 ? { start: 0, end: 1 } : null;
+    };
+  };
+
+  test('should merge the ranges found by the policy until it finds none', () => {
+    const mergeAll = (current: readonly ISegmentEntry[], range: IMergeRange): ISegmentEntry[] => [
+      ...current.slice(0, range.start),
+      entryOf(mergeSegments(current.slice(range.start, range.end))),
+      ...current.slice(range.end),
+    ];
+
+    const result = mergeUntilStable(
+      entries,
+      (current) => (current.length > 1 ? { start: 0, end: current.length } : null),
+      mergeAll,
+    );
+
+    expect(result.map(({ segment }) => segmentContent(segment))).toStrictEqual([
+      segmentContent(segmentOf(A_DOCS[0]!, A_DOCS[2]!, ...B_DOCS)),
+    ]);
+  });
+
+  test('should return the entries unchanged when the policy finds no merge', () => {
+    expect(mergeUntilStable(entries, () => null, () => [])).toBe(entries);
+  });
+
+  test('should allow as many steps as there are segments and deleted documents', () => {
+    let steps = 0;
+
+    const result = mergeUntilStable(entries, rangesThenStop(3), (current) => {
+      steps += 1;
+      return current;
+    });
+
+    expect(result).toBe(entries);
+    expect(steps).toBe(3);
+  });
+
+  test('should throw an internal error instead of looping when the policy never stops finding merges', () => {
+    let steps = 0;
+
+    expect(() =>
+      mergeUntilStable(entries, rangesThenStop(Number.POSITIVE_INFINITY), (current) => {
+        steps += 1;
+        return current;
+      }),
+    ).toThrow('Internal error: segment merges exceeded the step limit of 3');
+    expect(steps).toBe(3);
   });
 });
