@@ -97,11 +97,9 @@ export function tokenizeQuery(query: string): QueryToken[] {
 
       const rawPhrase = query.slice(i + 1, closeIndex);
       const terms = tokenize(rawPhrase).map((token) => token.term);
-      if (terms.length === 0) {
-        throw new ParseError('Phrase query must contain at least one term');
+      if (terms.length > 0) {
+        tokens.push({ type: 'PHRASE', terms });
       }
-
-      tokens.push({ type: 'PHRASE', terms });
       i = closeIndex + 1;
       continue;
     }

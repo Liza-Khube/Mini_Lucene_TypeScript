@@ -33,12 +33,50 @@ describe('Domain QueryParser', () => {
         ['hyphens', '---'],
         ['emoji', '🐱'],
         ['non-latin letters', 'кіт'],
+        ['empty phrase', '""'],
+        ['phrase of spaces', '"   "'],
+        ['phrase of exclamation marks', '"!!!"'],
+        ['phrase of non-latin letters', '"кіт"'],
       ])(
         'should return empty outcome (not an error) for %s (%j) because it contains no tokens',
         (_description, query) => {
           expect(parseQuery(query)).toStrictEqual(EMPTY);
         },
       );
+    });
+
+    describe('words and phrases without tokens next to other operands and operators', () => {
+      const WITHOUT_TOKENS = ['""', '"   "', '"!!!"', '"кіт"', '!!!', 'кіт'];
+      const inPositions = (...templates: string[]): string[] =>
+        templates.flatMap((template) => WITHOUT_TOKENS.map((text) => template.replace('X', text)));
+
+      test.each(inPositions('cat X', 'X cat'))(
+        'should drop the text without tokens and parse %j as cat',
+        (query) => {
+          expect(parseQuery(query)).toStrictEqual(parsed(term('cat')));
+        },
+      );
+
+      test.each(inPositions('cat AND X', 'cat OR X', 'NOT X'))(
+        'should throw ParseError for the operator left without an operand in %j',
+        (query) => {
+          expectParseError(query, 'Unexpected end of query');
+        },
+      );
+
+      test.each(inPositions('(X)'))(
+        'should throw ParseError for the group left empty in %j',
+        (query) => {
+          expectParseError(query, 'Empty parenthesized group "()" is not allowed');
+        },
+      );
+
+      test.each([
+        ...inPositions('X AND cat').map((query) => ({ query, operator: 'AND' })),
+        ...inPositions('X OR cat').map((query) => ({ query, operator: 'OR' })),
+      ])('should throw ParseError for the leading $operator in $query', ({ query, operator }) => {
+        expectParseError(query, `Unexpected token "${operator}": expected operand`);
+      });
     });
 
     describe('terms', () => {
@@ -463,12 +501,6 @@ describe('Domain QueryParser', () => {
         expectParseError(query, 'Unclosed quote in phrase query');
       });
 
-      test.each(['""', '"   "', '"!!!"', '"" cat', 'cat AND ""', '"кіт"'])(
-        'should throw ParseError for the phrase without any tokens in %j',
-        (query) => {
-          expectParseError(query, 'Phrase query must contain at least one term');
-        },
-      );
     });
 
     describe('fuzzy terms', () => {

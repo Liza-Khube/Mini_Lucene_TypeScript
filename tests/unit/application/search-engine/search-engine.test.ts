@@ -562,6 +562,10 @@ describe('Application SearchEngine', () => {
       { query: '', status: 'empty-query' as const, message: 'Query is empty' },
       { query: '   ', status: 'empty-query' as const, message: 'Query is empty' },
       { query: '!!!', status: 'empty-query' as const, message: 'Query is empty' },
+      { query: 'кіт', status: 'empty-query' as const, message: 'Query is empty' },
+      { query: '""', status: 'empty-query' as const, message: 'Query is empty' },
+      { query: '"!!!"', status: 'empty-query' as const, message: 'Query is empty' },
+      { query: '"кіт"', status: 'empty-query' as const, message: 'Query is empty' },
       {
         query: 'the',
         status: 'stop-words-only' as const,
@@ -590,6 +594,16 @@ describe('Application SearchEngine', () => {
         durationMs: 0,
       });
     });
+
+    test.each(['people ""', '"" people', 'people "!!!"', 'people !!!', '"кіт" people'])(
+      'should search %j exactly like people because a word or phrase without tokens is ignored',
+      (query) => {
+        const engine = new SearchEngine({ clock: () => 0 });
+        engine.indexDocuments(README_CORPUS);
+
+        expect(engine.search(query)).toStrictEqual({ ...engine.search('people'), query });
+      },
+    );
 
     test('should ignore stop words mixed with positive terms in matches', () => {
       const engine = new SearchEngine();
