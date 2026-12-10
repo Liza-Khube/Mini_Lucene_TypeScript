@@ -13,7 +13,7 @@ interface InvalidBm25OptionsCase {
   readonly expectedMessage: string;
 }
 
-export function nextDoubleAbove(value: number): number {
+function nextDoubleAbove(value: number): number {
   const view = new DataView(new ArrayBuffer(8));
   view.setFloat64(0, value);
   view.setBigUint64(0, view.getBigUint64(0) + 1n);

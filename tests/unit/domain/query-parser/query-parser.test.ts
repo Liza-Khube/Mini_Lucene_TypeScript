@@ -500,7 +500,6 @@ describe('Domain QueryParser', () => {
       ])('should throw ParseError for the unbalanced quotes in %j', (query) => {
         expectParseError(query, 'Unclosed quote in phrase query');
       });
-
     });
 
     describe('fuzzy terms', () => {
