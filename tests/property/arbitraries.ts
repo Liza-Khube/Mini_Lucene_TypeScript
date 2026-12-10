@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 
-export const FC_SEED = 20261202;
+export const FC_SEED = Number(process.env.FC_SEED ?? 20261202);
 
 export const FC_PARAMS: fc.Parameters<unknown> = {
   seed: FC_SEED,

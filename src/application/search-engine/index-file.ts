@@ -1,4 +1,4 @@
-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { getErrorCode } from './document-loader.js';
 import { IndexFileError } from './errors.js';
 
@@ -74,11 +74,20 @@ export async function writeIndexFile(filePath: string, bytes: Uint8Array): Promi
 
   tempFileCounter += 1;
   const tempPath = `${filePath}.${process.pid}.${tempFileCounter}.tmp`;
+  let createdTempFile = false;
   try {
-    await writeFile(tempPath, bytes, { flag: 'wx' });
+    const handle = await open(tempPath, 'wx');
+    createdTempFile = true;
+    try {
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
     await rename(tempPath, filePath);
   } catch (error: unknown) {
-    await rm(tempPath, { force: true }).catch(() => undefined);
+    if (createdTempFile) {
+      await rm(tempPath).catch(() => undefined);
+    }
     throw toWriteError(filePath, error);
   }
 }

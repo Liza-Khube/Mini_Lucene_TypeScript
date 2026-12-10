@@ -10,7 +10,7 @@ import {
 } from './merge-policy.js';
 import type { Segment } from './segment.js';
 import { buildSegment } from './segment-builder.js';
-import { mergeSegments } from './segment-merger.js';
+import { mergeSegments, mergeUntilStable } from './segment-merger.js';
 import { SegmentedIndexReader } from './segmented-index-reader.js';
 import type { IIndexDocument, IMergeRange, ISegmentEntry, LocalDocId } from './types.js';
 
@@ -106,12 +106,13 @@ export class SegmentedIndex {
   }
 
   private commit(entries: readonly ISegmentEntry[]): void {
-    let next = entries;
-    for (let range = this.nextMerge(next); range !== null; range = this.nextMerge(next)) {
-      next = this.mergeRange(next, range);
-    }
-
-    this.entries = Object.freeze(next);
+    this.entries = Object.freeze(
+      mergeUntilStable(
+        entries,
+        (current) => this.nextMerge(current),
+        (current, range) => this.mergeRange(current, range),
+      ),
+    );
     this.currentReader = null;
     this.checkInvariants();
   }

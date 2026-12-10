@@ -34,6 +34,15 @@ const QUERIES = [
   'unicorn',
 ] as const;
 
+const writeVersion1File = async (filePath: string): Promise<void> => {
+  const analyzer = new TextAnalyzer();
+  const index = new InvertedIndex();
+  for (const { source, rawText } of README_CORPUS) {
+    index.addDocument(source, analyzer.analyze(rawText));
+  }
+  await writeFile(filePath, serializeIndex(index));
+};
+
 const catchError = async (fn: () => unknown): Promise<unknown> => {
   try {
     await fn();
@@ -337,12 +346,7 @@ describe('Application SearchEngine incremental updates', () => {
       const temp = await createTempCorpus({});
       try {
         const filePath = join(temp.dirPath, 'old.bin');
-        const analyzer = new TextAnalyzer();
-        const index = new InvertedIndex();
-        for (const { source, rawText } of README_CORPUS) {
-          index.addDocument(source, analyzer.analyze(rawText));
-        }
-        await writeFile(filePath, serializeIndex(index));
+        await writeVersion1File(filePath);
 
         const engine = new SearchEngine({ clock: () => 0 });
         await engine.load(filePath);
@@ -351,6 +355,25 @@ describe('Application SearchEngine incremental updates', () => {
         for (const query of QUERIES) {
           expect(withoutDuration(engine.search(query))).toStrictEqual(withoutDuration(createEngine().search(query)));
         }
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should report in stats the size that save writes, not the size of a loaded version 1 file', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'old.bin');
+        await writeVersion1File(filePath);
+        const engine = new SearchEngine({ clock: () => 0 });
+        const loaded = await engine.load(filePath);
+
+        const reported = engine.stats().indexSizeBytes;
+        const saved = await engine.save(join(temp.dirPath, 'new.bin'));
+
+        expect(reported).toBe(saved.byteLength);
+        expect(reported).not.toBe(loaded.byteLength);
+        expect(engine.stats().indexSizeBytes).toBe(saved.byteLength);
       } finally {
         await temp.cleanup();
       }

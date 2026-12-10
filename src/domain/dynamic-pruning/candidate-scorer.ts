@@ -2,25 +2,17 @@ import type { DocId, IDocumentInfo } from '../../data/inverted-index/public-api.
 import type { IScoredDocument, TermScorer } from '../ranking/public-api.js';
 import type { IPruningIndex } from './types.js';
 
-export class CandidateScorer {
+export class CandidateScore {
   private readonly termFrequencies: number[];
-  private docId = 0 as DocId;
-  private document: IDocumentInfo | undefined;
-  private lengthNorm = 0;
+  private readonly lengthNorm: number;
 
   constructor(
-    private readonly index: Pick<IPruningIndex, 'getDocument'>,
+    private readonly docId: DocId,
+    private readonly document: IDocumentInfo,
     private readonly termScorer: TermScorer,
   ) {
     this.termFrequencies = Array<number>(termScorer.termWeights.length).fill(0);
-  }
-
-  begin(docId: number): void {
-    const document = this.index.getDocument(docId as DocId)!;
-    this.docId = docId as DocId;
-    this.document = document;
-    this.lengthNorm = this.termScorer.lengthNorm(document.length);
-    this.termFrequencies.fill(0);
+    this.lengthNorm = termScorer.lengthNorm(document.length);
   }
 
   add(termIndex: number, termFrequency: number): number {
@@ -32,7 +24,19 @@ export class CandidateScorer {
     return {
       docId: this.docId,
       score: this.termScorer.documentScore(this.termFrequencies, this.lengthNorm),
-      document: this.document!,
+      document: this.document,
     };
+  }
+}
+
+export class CandidateScorer {
+  constructor(
+    private readonly index: Pick<IPruningIndex, 'getDocument'>,
+    private readonly termScorer: TermScorer,
+  ) {}
+
+  begin(docId: number): CandidateScore {
+    const id = docId as DocId;
+    return new CandidateScore(id, this.index.getDocument(id)!, this.termScorer);
   }
 }

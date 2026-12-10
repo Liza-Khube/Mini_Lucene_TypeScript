@@ -1,6 +1,7 @@
 import { Segment } from './segment.js';
 import {
   toLocalDocId,
+  type IMergeRange,
   type ISegmentDocument,
   type ISegmentEntry,
   type ISegmentPosting,
@@ -58,12 +59,23 @@ export function mergeSegments(entries: readonly ISegmentEntry[]): Segment {
   const { documents, bases } = collectLiveDocuments(entries);
   const cursors = entries.map(() => 0);
   const postings = new Map<string, ISegmentPosting[]>();
+  // Stryker disable all: unreachable internal invariant, every round advances at least one cursor
+  const maxRounds = entries.reduce((sum, { segment }) => sum + segment.terms().length, 0);
+  let rounds = 0;
+  // Stryker restore all
 
   for (
     let term = smallestCurrentTerm(entries, cursors);
     term !== undefined;
     term = smallestCurrentTerm(entries, cursors)
   ) {
+    // Stryker disable all: unreachable internal invariant, every round advances at least one cursor
+    rounds += 1;
+    if (rounds > maxRounds) {
+      throw new Error(`Internal error: segment merge exceeded the round limit of ${maxRounds}`);
+    }
+    // Stryker restore all
+
     const merged: ISegmentPosting[] = [];
     for (let i = 0; i < entries.length; i += 1) {
       if (entries[i]!.segment.terms()[cursors[i]!] === term) {
@@ -78,4 +90,24 @@ export function mergeSegments(entries: readonly ISegmentEntry[]): Segment {
   }
 
   return new Segment(documents, postings);
+}
+
+export function mergeUntilStable(
+  entries: readonly ISegmentEntry[],
+  nextMerge: (entries: readonly ISegmentEntry[]) => IMergeRange | null,
+  mergeRange: (entries: readonly ISegmentEntry[], range: IMergeRange) => readonly ISegmentEntry[],
+): readonly ISegmentEntry[] {
+  const maxSteps = entries.reduce((sum, { liveDocs }) => sum + 1 + liveDocs.deletedCount, 0);
+  let steps = 0;
+  let next = entries;
+
+  for (let range = nextMerge(next); range !== null; range = nextMerge(next)) {
+    steps += 1;
+    if (steps > maxSteps) {
+      throw new Error(`Internal error: segment merges exceeded the step limit of ${maxSteps}`);
+    }
+    next = mergeRange(next, range);
+  }
+
+  return next;
 }
