@@ -12,8 +12,20 @@ import {
   type IPruningOptions,
   type PruningStrategy,
 } from '../../../../src/domain/dynamic-pruning/public-api.js';
+import { runBlockMaxWand } from '../../../../src/domain/dynamic-pruning/block-max-wand.js';
+import { runMaxScore } from '../../../../src/domain/dynamic-pruning/max-score.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
 import { buildIndex, ids, rankExhaustively, repeat, searchPruned } from './fixtures.js';
+
+vi.mock('../../../../src/domain/dynamic-pruning/block-max-wand.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../src/domain/dynamic-pruning/block-max-wand.js')>();
+  return { ...actual, runBlockMaxWand: vi.fn(actual.runBlockMaxWand) };
+});
+
+vi.mock('../../../../src/domain/dynamic-pruning/max-score.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../src/domain/dynamic-pruning/max-score.js')>();
+  return { ...actual, runMaxScore: vi.fn(actual.runMaxScore) };
+});
 
 const STRATEGIES = ['block-max-wand', 'max-score', 'auto'] as const;
 
@@ -230,6 +242,27 @@ describe('Domain Dynamic Pruning searcher', () => {
           );
         }
       });
+
+      test.each([
+        {
+          name: 'four dictionary terms with a repeated and a missing term',
+          terms: ['a', 'b', 'missing', 'c', 'd', 'a'],
+          wandCalls: 1,
+          maxScoreCalls: 0,
+        },
+        { name: 'five dictionary terms', terms: ['a', 'b', 'c', 'd', 'e'], wandCalls: 0, maxScoreCalls: 1 },
+      ])(
+        'should choose the algorithm by the distinct dictionary terms for $name with the auto strategy',
+        ({ terms, wandCalls, maxScoreCalls }) => {
+          vi.mocked(runBlockMaxWand).mockClear();
+          vi.mocked(runMaxScore).mockClear();
+
+          searchPruned(buildIndex(['a b c d e', 'a pad']), terms, 1);
+
+          expect(vi.mocked(runBlockMaxWand)).toHaveBeenCalledTimes(wandCalls);
+          expect(vi.mocked(runMaxScore)).toHaveBeenCalledTimes(maxScoreCalls);
+        },
+      );
 
       test('should ignore repeated and missing terms', () => {
         const index = buildIndex(SAMPLE_DOCS);

@@ -10,3 +10,8 @@ export function tokenize(text: string): IToken[] {
     position: index + 1,
   }));
 }
+
+export function isToken(text: string): boolean {
+  const tokens = tokenize(text);
+  return tokens.length === 1 && tokens[0]!.term === text;
+}

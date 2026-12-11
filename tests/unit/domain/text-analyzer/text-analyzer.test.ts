@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from 'vitest';
-import { TextAnalyzer, stem } from '../../../../src/domain/text-analyzer/public-api.js';
+import { TextAnalyzer, isToken, stem } from '../../../../src/domain/text-analyzer/public-api.js';
 
 const terms = (a: TextAnalyzer, text: string) => a.analyze(text).map((t) => t.term);
 
@@ -323,6 +323,44 @@ describe('Domain TextAnalyzer', () => {
       const result = analyzer.analyze('cat');
       result.push({ term: 'x', position: 99 });
       expect(analyzer.analyze('cat')).toEqual([{ term: 'cat', position: 1 }]);
+    });
+  });
+
+  describe('isToken', () => {
+    test.each(['cat', 'x', '0', '2024', 'abc123def', 'camelcas', 'supercalifragilisticexpialidoci'])(
+      'should accept %j because tokenize returns it unchanged as one token',
+      (text) => {
+        expect(isToken(text)).toBe(true);
+      },
+    );
+
+    test.each([
+      ['an empty string', ''],
+      ['an uppercase first letter', 'Cat'],
+      ['an uppercase last letter', 'caT'],
+      ['a Kelvin sign that lowercases to k', 'K'],
+      ['a space between two words', 'two words'],
+      ['a leading space', ' cat'],
+      ['a trailing hyphen', 'cat-'],
+      ['a letter with a diacritic', 'café'],
+      ['a Cyrillic word', 'кіт'],
+      ['an underscore', 'snake_case'],
+    ])('should reject a text with %s (%j)', (_description, text) => {
+      expect(isToken(text)).toBe(false);
+    });
+
+    test.each(['the', 'cats', 'running'])(
+      'should accept %j although the analyzer never stores it as a term',
+      (text) => {
+        expect(isToken(text)).toBe(true);
+        expect(terms(analyzer, text)).not.toContain(text);
+      },
+    );
+
+    test('should accept every term that the analyzer produces', () => {
+      const produced = terms(analyzer, 'The CATS were RUNNING to 3 Gyroscopic replacements, café-naïve');
+
+      expect(produced.every(isToken)).toBe(true);
     });
   });
 });

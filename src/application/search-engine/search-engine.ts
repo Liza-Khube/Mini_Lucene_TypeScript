@@ -30,7 +30,7 @@ import {
   type IBm25Options,
   type IScoredDocument,
 } from '../../domain/ranking/public-api.js';
-import { TextAnalyzer } from '../../domain/text-analyzer/public-api.js';
+import { TextAnalyzer, isToken } from '../../domain/text-analyzer/public-api.js';
 import {
   CorruptedIndexError,
   deserializeSegmentedIndex,
@@ -87,6 +87,16 @@ function assertWellFormedSources(documents: readonly IDocumentInput[]): void {
   for (const { source } of documents) {
     if (!source.isWellFormed()) {
       throw new RangeError(`Document source "${source}" is not well-formed Unicode`);
+    }
+  }
+}
+
+function assertTermsAreTokens(index: SegmentedIndex): void {
+  for (const { segment } of index.segments) {
+    for (const term of segment.terms()) {
+      if (!isToken(term)) {
+        throw new CorruptedIndexError(`term "${term}" cannot be produced by the text analyzer`);
+      }
     }
   }
 }
@@ -257,6 +267,7 @@ export class SearchEngine implements ISearchEngine {
     let index: SegmentedIndex;
     try {
       index = deserializeSegmentedIndex(bytes, this.mergePolicy);
+      assertTermsAreTokens(index);
     } catch (error: unknown) {
       if (error instanceof CorruptedIndexError) {
         throw new IndexFileError(filePath, `Cannot load index file "${filePath}": ${error.message}`, {

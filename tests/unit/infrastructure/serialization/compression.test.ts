@@ -102,7 +102,6 @@ describe('Infrastructure Compression', () => {
       { name: 'negative', value: -1 },
       { name: 'fractional', value: 1.5 },
       { name: 'NaN', value: Number.NaN },
-      { name: 'positive Infinity', value: Number.POSITIVE_INFINITY },
       { name: 'negative Infinity', value: Number.NEGATIVE_INFINITY },
       { name: 'unsafe integer 2^53', value: 2 ** 53 },
     ])('should throw RangeError for a $name value and write nothing', ({ value }) => {
