@@ -711,14 +711,14 @@ describe('Presentation CommandShell', () => {
     test('should print the save error with Error prefix and keep running', async () => {
       const engine = createMockEngine({
         save: vi.fn(async () => {
-          throw new Error('Index is not initialized. Index a directory or document collection first.');
+          throw new Error('Index is not initialized. Index a directory or document collection, or load an index file first.');
         }),
       });
 
       const output = await runSession(['save docs.bin', 'help', 'exit'], engine);
 
       expect(output).toContain(
-        'Error: Index is not initialized. Index a directory or document collection first.\n',
+        'Error: Index is not initialized. Index a directory or document collection, or load an index file first.\n',
       );
       expect(output).toContain('read all .txt files');
     });

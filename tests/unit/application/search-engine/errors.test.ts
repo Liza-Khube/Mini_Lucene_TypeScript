@@ -22,7 +22,7 @@ describe('Application SearchEngine Errors', () => {
       expect(error).toBeInstanceOf(IndexNotInitializedError);
       expect(error.name).toBe('IndexNotInitializedError');
       expect(error.message).toBe(
-        'Index is not initialized. Index a directory or document collection first.',
+        'Index is not initialized. Index a directory or document collection, or load an index file first.',
       );
     });
 
@@ -43,10 +43,10 @@ describe('Application SearchEngine Errors', () => {
 
         expect(engine.isIndexed).toBe(false);
         expect(() => engine.search('cat')).toThrow(
-          'Index is not initialized. Index a directory or document collection first.',
+          'Index is not initialized. Index a directory or document collection, or load an index file first.',
         );
         expect(() => engine.stats()).toThrow(
-          'Index is not initialized. Index a directory or document collection first.',
+          'Index is not initialized. Index a directory or document collection, or load an index file first.',
         );
       } finally {
         await temp.cleanup();
