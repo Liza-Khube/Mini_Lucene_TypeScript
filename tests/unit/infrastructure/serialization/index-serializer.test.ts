@@ -3,24 +3,25 @@ import {
   DuplicateSourceError,
   InvalidTokenPositionError,
   InvertedIndex,
-  assertIndexConsistent,
   toDocId,
 } from '../../../../src/data/inverted-index/public-api.js';
+import { SegmentedIndex } from '../../../../src/data/segmented-index/public-api.js';
+import { assertSegmentedIndexConsistent } from '../../../../src/data/segmented-index/consistency.js';
 import {
   CorruptedIndexError,
   INDEX_FILE_MAGIC,
   MalformedDataError,
   INDEX_FORMAT_VERSION,
-  deserializeIndex,
-  serializeIndex,
+  deserializeSegmentedIndex,
 } from '../../../../src/infrastructure/serialization/public-api.js';
+import { viewSnapshot } from '../../data/segmented-index/fixtures.js';
 import {
   SAMPLE_DOCS,
   VALID_RAW_INDEX,
   crcBytesLE,
   indexOf,
   rawIndexBytes,
-  snapshotOf,
+  serializeIndex,
   tokens,
   utf8,
   varint,
@@ -30,7 +31,7 @@ import {
 
 const MAGIC = [0x4d, 0x4c, 0x49, 0x58];
 
-const roundTrip = (index: InvertedIndex): InvertedIndex => deserializeIndex(serializeIndex(index));
+const roundTrip = (index: InvertedIndex): SegmentedIndex => deserializeSegmentedIndex(serializeIndex(index));
 
 const catchError = (fn: () => unknown): unknown => {
   try {
@@ -159,16 +160,16 @@ describe('Infrastructure IndexSerializer', () => {
     test('should re-serialize a loaded index to exactly the same bytes', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
 
-      expect(serializeIndex(deserializeIndex(bytes))).toStrictEqual(bytes);
+      expect(serializeIndex(deserializeSegmentedIndex(bytes).reader)).toStrictEqual(bytes);
     });
 
     test('should not mutate the index while serializing', () => {
       const index = indexOf(SAMPLE_DOCS);
-      const before = snapshotOf(index);
+      const before = viewSnapshot(index);
 
       serializeIndex(index);
 
-      expect(snapshotOf(index)).toStrictEqual(before);
+      expect(viewSnapshot(index)).toStrictEqual(before);
     });
   });
 
@@ -176,24 +177,26 @@ describe('Infrastructure IndexSerializer', () => {
     test('should restore an empty index', () => {
       const loaded = roundTrip(new InvertedIndex());
 
-      expect(loaded).toBeInstanceOf(InvertedIndex);
-      expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(new InvertedIndex()));
+      expect(loaded).toBeInstanceOf(SegmentedIndex);
+      expect(loaded.segmentCount).toBe(0);
+      expect(viewSnapshot(loaded.reader)).toStrictEqual(viewSnapshot(new InvertedIndex()));
     });
 
-    test('should restore documents, terms, postings, statistics, and term iteration order', () => {
+    test('should restore documents, terms, postings and statistics, and list the terms in sorted order', () => {
       const index = indexOf(SAMPLE_DOCS);
 
       const loaded = roundTrip(index);
 
-      expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(index));
+      expect(viewSnapshot(loaded.reader)).toStrictEqual(viewSnapshot(index));
+      expect([...loaded.reader.terms()]).toStrictEqual([...index.terms()].sort());
     });
 
     test('should restore an index that passes the consistency check', () => {
-      expect(() => assertIndexConsistent(roundTrip(indexOf(SAMPLE_DOCS)))).not.toThrow();
+      expect(() => assertSegmentedIndexConsistent(roundTrip(indexOf(SAMPLE_DOCS)))).not.toThrow();
     });
 
     test('should keep the DocId -> source, length table including empty documents', () => {
-      const loaded = roundTrip(indexOf(SAMPLE_DOCS));
+      const loaded = roundTrip(indexOf(SAMPLE_DOCS)).reader;
 
       expect(loaded.getDocument(toDocId(3))).toStrictEqual({
         docId: 3,
@@ -211,7 +214,7 @@ describe('Infrastructure IndexSerializer', () => {
     test('should keep position gaps left by stop words and very large positions', () => {
       const index = indexOf([['gaps.txt', tokens(['a', 1], ['b', 1000], ['c', 100_000], ['a', 2 ** 32])]]);
 
-      const loaded = roundTrip(index);
+      const loaded = roundTrip(index).reader;
 
       expect(loaded.getPositions('a', toDocId(0)).toArray()).toStrictEqual([1, 2 ** 32]);
       expect(loaded.getPositions('b', toDocId(0)).toArray()).toStrictEqual([1000]);
@@ -225,9 +228,9 @@ describe('Infrastructure IndexSerializer', () => {
       ] as const);
       const index = indexOf(docs);
 
-      const loaded = roundTrip(index);
+      const loaded = roundTrip(index).reader;
 
-      expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(index));
+      expect(viewSnapshot(loaded)).toStrictEqual(viewSnapshot(index));
       expect(loaded.getDocumentFrequency('rare')).toBe(43);
       expect(loaded.getDocumentFrequency('common')).toBe(300);
     });
@@ -237,9 +240,9 @@ describe('Infrastructure IndexSerializer', () => {
       (word) => {
         const index = indexOf([[word, tokens([word, 1])]]);
 
-        const loaded = roundTrip(index);
+        const loaded = roundTrip(index).reader;
 
-        expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(index));
+        expect(viewSnapshot(loaded)).toStrictEqual(viewSnapshot(index));
         expect(loaded.getDocumentFrequency(word)).toBe(1);
       },
     );
@@ -252,7 +255,7 @@ describe('Infrastructure IndexSerializer', () => {
       { name: 'Windows separators', source: 'C:\\docs\\a.txt' },
       { name: 'a NUL character', source: 'a\u0000b.txt' },
     ])('should restore a source with $name exactly', ({ source }) => {
-      const loaded = roundTrip(indexOf([[source, tokens(['x', 1])]]));
+      const loaded = roundTrip(indexOf([[source, tokens(['x', 1])]])).reader;
 
       expect(loaded.getDocument(toDocId(0))?.source).toBe(source);
     });
@@ -261,9 +264,9 @@ describe('Infrastructure IndexSerializer', () => {
       const index = indexOf(SAMPLE_DOCS);
       const loaded = roundTrip(index);
 
-      loaded.addDocument('extra.txt', tokens(['soup', 1]));
+      loaded.addBatch([{ source: 'extra.txt', tokens: tokens(['soup', 1]) }]);
 
-      expect(loaded.documentCount).toBe(index.documentCount + 1);
+      expect(loaded.reader.documentCount).toBe(index.documentCount + 1);
       expect(index.documentCount).toBe(SAMPLE_DOCS.length);
       expect(index.getDocumentFrequency('soup')).toBe(2);
     });
@@ -271,8 +274,10 @@ describe('Infrastructure IndexSerializer', () => {
     test('should return an index that accepts new documents with the next DocId', () => {
       const loaded = roundTrip(indexOf(SAMPLE_DOCS));
 
-      expect(loaded.addDocument('next.txt', tokens(['new', 1]))).toBe(toDocId(SAMPLE_DOCS.length));
-      expect(() => loaded.addDocument('./docs/doc001.txt', [])).toThrow(DuplicateSourceError);
+      loaded.addBatch([{ source: 'next.txt', tokens: tokens(['new', 1]) }]);
+
+      expect(loaded.reader.getDocument(toDocId(SAMPLE_DOCS.length))?.source).toBe('next.txt');
+      expect(() => loaded.addBatch([{ source: './docs/doc001.txt', tokens: [] }])).toThrow(DuplicateSourceError);
     });
 
     test('should read bytes from a subarray view with a non-zero byteOffset', () => {
@@ -280,40 +285,40 @@ describe('Infrastructure IndexSerializer', () => {
       const buffer = new Uint8Array(bytes.length + 10);
       buffer.set(bytes, 7);
 
-      const loaded = deserializeIndex(buffer.subarray(7, 7 + bytes.length));
+      const loaded = deserializeSegmentedIndex(buffer.subarray(7, 7 + bytes.length));
 
-      expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(indexOf(SAMPLE_DOCS)));
+      expect(viewSnapshot(loaded.reader)).toStrictEqual(viewSnapshot(indexOf(SAMPLE_DOCS)));
     });
 
     test('should accept a Node.js Buffer', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
 
-      const loaded = deserializeIndex(Buffer.from(bytes));
+      const loaded = deserializeSegmentedIndex(Buffer.from(bytes));
 
-      expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(indexOf(SAMPLE_DOCS)));
+      expect(viewSnapshot(loaded.reader)).toStrictEqual(viewSnapshot(indexOf(SAMPLE_DOCS)));
     });
 
     test('should not modify the input bytes', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
       const copy = Uint8Array.from(bytes);
 
-      deserializeIndex(bytes);
+      deserializeSegmentedIndex(bytes);
 
       expect(bytes).toStrictEqual(copy);
     });
 
     test('should load a hand-built file that follows the format', () => {
-      const loaded = deserializeIndex(rawIndexBytes(VALID_RAW_INDEX));
+      const loaded = deserializeSegmentedIndex(rawIndexBytes(VALID_RAW_INDEX));
 
-      expect(snapshotOf(loaded)).toStrictEqual(
-        snapshotOf(indexOf([['a.txt', tokens(['cat', 1], ['dog', 3])]])),
+      expect(viewSnapshot(loaded.reader)).toStrictEqual(
+        viewSnapshot(indexOf([['a.txt', tokens(['cat', 1], ['dog', 3])]])),
       );
     });
 
     test.each([300, 5000])('should restore a source of %i characters (longer than the initial buffer)', (length) => {
       const source = `${'x'.repeat(length - 4)}.txt`;
 
-      const loaded = roundTrip(indexOf([[source, tokens(['cat', 1])]]));
+      const loaded = roundTrip(indexOf([[source, tokens(['cat', 1])]])).reader;
 
       expect(loaded.getDocument(toDocId(0))?.source).toBe(source);
     });
@@ -343,8 +348,8 @@ describe('Infrastructure IndexSerializer', () => {
     test.each([0, 1, 4, 8])('should reject %i bytes as too short', (length) => {
       const bytes = new Uint8Array(length);
 
-      expect(() => deserializeIndex(bytes)).toThrow(CorruptedIndexError);
-      expect(() => deserializeIndex(bytes)).toThrow(
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(CorruptedIndexError);
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(
         `Corrupted index data: file is too short (${length} bytes)`,
       );
     });
@@ -354,18 +359,18 @@ describe('Infrastructure IndexSerializer', () => {
       { name: 'a ZIP header', bytes: Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0, 0, 0, 0]) },
       { name: 'lowercase magic', bytes: Uint8Array.from([0x6d, 0x6c, 0x69, 0x78, 1, 0, 0, 0, 0, 0, 0]) },
     ])('should reject $name with a bad magic number', ({ bytes }) => {
-      expect(() => deserializeIndex(bytes)).toThrow(CorruptedIndexError);
-      expect(() => deserializeIndex(bytes)).toThrow(
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(CorruptedIndexError);
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(
         'Corrupted index data: not a Mini-Lucene index file (bad magic number)',
       );
     });
 
-    test.each([0, 2, 255])('should reject unsupported format version %i', (version) => {
+    test.each([0, 3, 255])('should reject unsupported format version %i', (version) => {
       const bytes = withEnvelope(varint(0, 0), version);
 
-      expect(() => deserializeIndex(bytes)).toThrow(CorruptedIndexError);
-      expect(() => deserializeIndex(bytes)).toThrow(
-        `Corrupted index data: unsupported format version ${version} (expected 1)`,
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(CorruptedIndexError);
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(
+        `Corrupted index data: unsupported format version ${version} (expected 1 or 2)`,
       );
     });
 
@@ -373,15 +378,15 @@ describe('Infrastructure IndexSerializer', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
       bytes[10] = bytes[10]! ^ 0x01;
 
-      expect(() => deserializeIndex(bytes)).toThrow(CorruptedIndexError);
-      expect(() => deserializeIndex(bytes)).toThrow('Corrupted index data: checksum mismatch');
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow(CorruptedIndexError);
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow('Corrupted index data: checksum mismatch');
     });
 
     test('should reject a damaged checksum', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
       bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0x80;
 
-      expect(() => deserializeIndex(bytes)).toThrow('Corrupted index data: checksum mismatch');
+      expect(() => deserializeSegmentedIndex(bytes)).toThrow('Corrupted index data: checksum mismatch');
     });
 
     test('should reject every single-byte corruption of a valid file', () => {
@@ -391,7 +396,7 @@ describe('Infrastructure IndexSerializer', () => {
         const corrupted = Uint8Array.from(bytes);
         corrupted[i] = corrupted[i]! ^ 0xff;
 
-        expect(() => deserializeIndex(corrupted)).toThrow(CorruptedIndexError);
+        expect(() => deserializeSegmentedIndex(corrupted)).toThrow(CorruptedIndexError);
       }
     });
 
@@ -399,21 +404,21 @@ describe('Infrastructure IndexSerializer', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
 
       for (let length = 0; length < bytes.length; length += 1) {
-        expect(() => deserializeIndex(bytes.subarray(0, length))).toThrow(CorruptedIndexError);
+        expect(() => deserializeSegmentedIndex(bytes.subarray(0, length))).toThrow(CorruptedIndexError);
       }
     });
 
     test('should reject a valid file with extra bytes appended', () => {
       const bytes = serializeIndex(indexOf(SAMPLE_DOCS));
 
-      expect(() => deserializeIndex(Uint8Array.from([...bytes, 0x00]))).toThrow(CorruptedIndexError);
+      expect(() => deserializeSegmentedIndex(Uint8Array.from([...bytes, 0x00]))).toThrow(CorruptedIndexError);
     });
   });
 
   describe('corrupted files: structure behind a valid checksum', () => {
     const expectCorrupted = (raw: IRawIndex | Uint8Array, message: string | RegExp): unknown => {
       const bytes = raw instanceof Uint8Array ? raw : rawIndexBytes(raw);
-      const error = catchError(() => deserializeIndex(bytes));
+      const error = catchError(() => deserializeSegmentedIndex(bytes));
 
       expect(error).toBeInstanceOf(CorruptedIndexError);
       expect(error).toMatchObject({
@@ -628,7 +633,7 @@ describe('Infrastructure IndexSerializer', () => {
       { name: 'all 0xff bytes', bytes: new Uint8Array(64).fill(0xff) },
       { name: 'magic only', bytes: Uint8Array.from([...MAGIC, 1, 0, 0, 0, 0]) },
     ])('should reject $name with CorruptedIndexError and nothing else', ({ bytes }) => {
-      expect(catchError(() => deserializeIndex(bytes))).toBeInstanceOf(CorruptedIndexError);
+      expect(catchError(() => deserializeSegmentedIndex(bytes))).toBeInstanceOf(CorruptedIndexError);
     });
   });
 });

@@ -7,12 +7,8 @@ import {
   SearchEngine,
   type SearchResult,
 } from '../../src/application/search-engine/public-api.js';
-import {
-  InvertedIndex,
-  assertIndexConsistent,
-  toDocId,
-  type IToken,
-} from '../../src/data/inverted-index/public-api.js';
+import { InvertedIndex, type IToken } from '../../src/data/inverted-index/public-api.js';
+import { assertSegmentedIndexConsistent } from '../../src/data/segmented-index/consistency.js';
 import {
   CorruptedIndexError,
   MAX_VARINT_BYTES,
@@ -20,10 +16,10 @@ import {
   decodeVarint,
   deltaDecode,
   deltaEncode,
-  deserializeIndex,
-  serializeIndex,
+  deserializeSegmentedIndex,
 } from '../../src/infrastructure/serialization/public-api.js';
-import { decodeVarints, varint } from '../unit/infrastructure/serialization/fixtures.js';
+import { viewSnapshot } from '../unit/data/segmented-index/fixtures.js';
+import { decodeVarints, serializeIndex, varint } from '../unit/infrastructure/serialization/fixtures.js';
 import {
   FC_ENGINE_PARAMS,
   FC_PARAMS,
@@ -128,18 +124,6 @@ const indexArb: fc.Arbitrary<InvertedIndex> = fc
     }
     return index;
   });
-
-const snapshotOf = (index: InvertedIndex) => {
-  const terms = [...index.terms()];
-  return {
-    documentCount: index.documentCount,
-    termCount: index.termCount,
-    averageDocumentLength: index.averageDocumentLength,
-    documents: Array.from({ length: index.documentCount }, (_, d) => index.getDocument(toDocId(d))),
-    terms,
-    postings: terms.map((term) => index.getPostings(term).toArray()),
-  };
-};
 
 const corpusArb: fc.Arbitrary<Array<{ source: string; rawText: string }>> = fc
   .array(
@@ -257,15 +241,15 @@ describe('Property Compression & Serialization', () => {
     );
   });
 
-  test('deserializeIndex(serializeIndex(index)) restores the same index and re-serializes to identical bytes', () => {
+  test('a version 1 file loads as the same index and re-serializes to identical bytes', () => {
     fc.assert(
       fc.property(indexArb, (index) => {
         const bytes = serializeIndex(index);
-        const loaded = deserializeIndex(bytes);
+        const loaded = deserializeSegmentedIndex(bytes);
 
-        assertIndexConsistent(loaded);
-        expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(index));
-        expect(serializeIndex(loaded)).toStrictEqual(bytes);
+        assertSegmentedIndexConsistent(loaded);
+        expect(viewSnapshot(loaded.reader)).toStrictEqual(viewSnapshot(index));
+        expect(serializeIndex(loaded.reader)).toStrictEqual(bytes);
       }),
       FC_PARAMS,
     );
@@ -290,7 +274,7 @@ describe('Property Compression & Serialization', () => {
           const extended = Uint8Array.from([...bytes, ...extra]);
 
           for (const corrupted of [flipped, truncated, extended]) {
-            expect(() => deserializeIndex(corrupted)).toThrow(CorruptedIndexError);
+            expect(() => deserializeSegmentedIndex(corrupted)).toThrow(CorruptedIndexError);
           }
         },
       ),
@@ -303,7 +287,7 @@ describe('Property Compression & Serialization', () => {
       fc.property(fc.boolean(), fc.uint8Array({ maxLength: 64 }), (withHeader, tail) => {
         const bytes = withHeader ? Uint8Array.from([0x4d, 0x4c, 0x49, 0x58, 0x01, ...tail]) : tail;
 
-        expect(() => deserializeIndex(bytes)).toThrow(CorruptedIndexError);
+        expect(() => deserializeSegmentedIndex(bytes)).toThrow(CorruptedIndexError);
       }),
       FC_PARAMS,
     );

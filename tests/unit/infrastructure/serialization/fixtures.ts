@@ -1,32 +1,15 @@
-import {
-  InvertedIndex,
-  toDocId,
-  type DocId,
-  type IDocumentInfo,
-  type IToken,
-} from '../../../../src/data/inverted-index/public-api.js';
+import { InvertedIndex, type IToken } from '../../../../src/data/inverted-index/public-api.js';
+import { writeIndexBody, writeIndexFile } from '../../../../src/infrastructure/serialization/index-serializer.js';
 import {
   BinaryWriter,
   INDEX_FILE_MAGIC,
   INDEX_FORMAT_VERSION,
   crc32,
   decodeVarint,
+  type ISerializableIndex,
 } from '../../../../src/infrastructure/serialization/public-api.js';
 
 export type DocSpec = readonly [source: string, tokens: readonly IToken[]];
-
-export interface IIndexSnapshot {
-  readonly documentCount: number;
-  readonly termCount: number;
-  readonly averageDocumentLength: number;
-  readonly documents: readonly (IDocumentInfo | undefined)[];
-  readonly terms: readonly string[];
-  readonly postings: ReadonlyArray<{
-    readonly term: string;
-    readonly df: number;
-    readonly postings: ReadonlyArray<{ readonly docId: DocId; readonly positions: readonly number[] }>;
-  }>;
-}
 
 export interface IRawDocument {
   readonly source: string;
@@ -63,24 +46,8 @@ export const indexOf = (docs: readonly DocSpec[]): InvertedIndex => {
   return index;
 };
 
-export const snapshotOf = (index: InvertedIndex): IIndexSnapshot => {
-  const terms = [...index.terms()];
-  return {
-    documentCount: index.documentCount,
-    termCount: index.termCount,
-    averageDocumentLength: index.averageDocumentLength,
-    documents: Array.from({ length: index.documentCount }, (_, d) => index.getDocument(toDocId(d))),
-    terms,
-    postings: terms.map((term) => ({
-      term,
-      df: index.getDocumentFrequency(term),
-      postings: index
-        .getPostings(term)
-        .toArray()
-        .map((posting) => ({ docId: posting.docId, positions: [...posting.positions] })),
-    })),
-  };
-};
+export const serializeIndex = (index: ISerializableIndex): Uint8Array =>
+  writeIndexFile(INDEX_FORMAT_VERSION, (writer) => writeIndexBody(writer, index));
 
 export const varint = (...values: number[]): number[] => {
   const writer = new BinaryWriter();
