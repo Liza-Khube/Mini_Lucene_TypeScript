@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
-import { stem } from '../../src/domain/text-analyzer/porter-stemmer.js';
+import { stem } from '../../src/domain/text-analyzer/public-api.js';
 
 describe('Domain TextAnalyzer PorterStemmer GoldenTest', () => {
   test('correctly processes all words from the official dictionary', () => {

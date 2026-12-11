@@ -221,7 +221,17 @@ score(D, Q) = Σ idf(t) · tf(t, D) · (k1 + 1) / (tf(t, D) + k1 · (1 − b + b
 
 ### **Unit-тести**
 
-Кожен модуль перевіряється окремо, через власний публічний інтерфейс; індекс для модулів Domain здебільшого замінюють прості заглушки його інтерфейсів. Справжні модулі в unit-тестах використовуються свідомо: тести відсікання (`pruned-searcher.test.ts`, `block-max-wand.test.ts`, `max-score.test.ts`, `impact-index.test.ts`) будують справжній `InvertedIndex` і порівнюють результат алгоритмів із повним ранжуванням `Bm25Ranker`, `fuzzy-search.test.ts` має окремий блок зі справжнім `InvertedIndex` як словником, тести Query Analyzer будують вхідні дерева через `parseQuery`, а `analysis-parity.test.ts` перевіряє Text Analyzer, Query Parser і Query Analyzer разом. Тести модулів Data, Infrastructure і Application використовують справжні модулі, від яких ці модулі залежать за таблицею шарів. Базове покриття і швидка діагностика.
+Кожен модуль перевіряється окремо, здебільшого через власний публічний інтерфейс (`public-api.ts`). Напряму з внутрішніх файлів тести беруть лише те, чого публічний інтерфейс навмисно не відкриває:
+
+● кроки сегментованого індексу (`findMerge`, `mergeSegments`, `mergeUntilStable`) і внутрішні типи сегментів;
+
+● перевірку узгодженості `assertSegmentedIndexConsistent`;
+
+● запис файлу версії 1 (`writeIndexBody`, `writeIndexFile`), щоб створювати тестові файли старого формату;
+
+● `runBlockMaxWand`, `runMaxScore` і `levenshtein.js`: за їхніми викликами тести вибору алгоритму відсікання й нечіткого пошуку стежать через `vi.mock`.
+
+Індекс для модулів Domain здебільшого замінюють прості заглушки його інтерфейсів. Справжні модулі в unit-тестах використовуються свідомо: тести відсікання (`pruned-searcher.test.ts`, `block-max-wand.test.ts`, `max-score.test.ts`, `impact-index.test.ts`) будують справжній `InvertedIndex` і порівнюють результат алгоритмів із повним ранжуванням `Bm25Ranker`, `fuzzy-search.test.ts` має окремий блок зі справжнім `InvertedIndex` як словником, тести Query Analyzer будують вхідні дерева через `parseQuery`, а `analysis-parity.test.ts` перевіряє Text Analyzer, Query Parser і Query Analyzer разом. Тести модулів Data, Infrastructure і Application використовують справжні модулі, від яких ці модулі залежать за таблицею шарів. Базове покриття і швидка діагностика.
 
 ### **Property-based тести (fast-check)**
 
