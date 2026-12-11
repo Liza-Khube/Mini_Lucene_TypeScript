@@ -11,7 +11,7 @@ import {
 } from '../../../../src/application/search-engine/public-api.js';
 import { InvertedIndex } from '../../../../src/data/inverted-index/public-api.js';
 import { TextAnalyzer } from '../../../../src/domain/text-analyzer/public-api.js';
-import { serializeIndex } from '../../../../src/infrastructure/serialization/public-api.js';
+import { serializeIndex } from '../../infrastructure/serialization/fixtures.js';
 import { README_CORPUS, createTempCorpus } from './fixtures.js';
 
 const doc = (source: string, rawText: string): IDocumentInput => ({ source, rawText });

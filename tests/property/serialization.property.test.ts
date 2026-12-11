@@ -7,25 +7,19 @@ import {
   SearchEngine,
   type SearchResult,
 } from '../../src/application/search-engine/public-api.js';
-import {
-  InvertedIndex,
-  assertIndexConsistent,
-  toDocId,
-  type IToken,
-} from '../../src/data/inverted-index/public-api.js';
+import { InvertedIndex, type IToken } from '../../src/data/inverted-index/public-api.js';
+import { assertSegmentedIndexConsistent } from '../../src/data/segmented-index/consistency.js';
 import {
   CorruptedIndexError,
   MAX_VARINT_BYTES,
   MalformedDataError,
-  decodeSortedIntegers,
   decodeVarint,
   deltaDecode,
   deltaEncode,
-  deserializeIndex,
-  encodeSortedIntegers,
-  encodeVarint,
-  serializeIndex,
+  deserializeSegmentedIndex,
 } from '../../src/infrastructure/serialization/public-api.js';
+import { viewSnapshot } from '../unit/data/segmented-index/fixtures.js';
+import { decodeVarints, serializeIndex, varint } from '../unit/infrastructure/serialization/fixtures.js';
 import {
   FC_ENGINE_PARAMS,
   FC_PARAMS,
@@ -131,18 +125,6 @@ const indexArb: fc.Arbitrary<InvertedIndex> = fc
     return index;
   });
 
-const snapshotOf = (index: InvertedIndex) => {
-  const terms = [...index.terms()];
-  return {
-    documentCount: index.documentCount,
-    termCount: index.termCount,
-    averageDocumentLength: index.averageDocumentLength,
-    documents: Array.from({ length: index.documentCount }, (_, d) => index.getDocument(toDocId(d))),
-    terms,
-    postings: terms.map((term) => index.getPostings(term).toArray()),
-  };
-};
-
 const corpusArb: fc.Arbitrary<Array<{ source: string; rawText: string }>> = fc
   .array(
     fc.oneof(
@@ -180,7 +162,7 @@ describe('Property Compression & Serialization', () => {
   test('varint round-trips any non-negative safe integer with a minimal, self-terminating encoding', () => {
     fc.assert(
       fc.property(varintValueArb, (value) => {
-        const bytes = encodeVarint(value);
+        const bytes = Uint8Array.from(varint(value));
 
         expect(decodeVarint(bytes)).toStrictEqual({ value, nextOffset: bytes.length });
         expect(bytes.length).toBe(expectedVarintLength(value));
@@ -198,7 +180,7 @@ describe('Property Compression & Serialization', () => {
   test('concatenated varints decode back to the original sequence', () => {
     fc.assert(
       fc.property(fc.array(varintValueArb, { maxLength: 40 }), (values) => {
-        const bytes = Uint8Array.from(values.flatMap((v) => [...encodeVarint(v)]));
+        const bytes = Uint8Array.from(varint(...values));
 
         const decoded: number[] = [];
         let offset = 0;
@@ -234,10 +216,10 @@ describe('Property Compression & Serialization', () => {
   test('decode(encode(xs)) = xs for delta + varint, and it never takes more bytes than plain varints', () => {
     fc.assert(
       fc.property(ascendingArb, (values) => {
-        const encoded = encodeSortedIntegers(values);
-        const plainLength = values.reduce((sum, v) => sum + encodeVarint(v).length, 0);
+        const encoded = Uint8Array.from(varint(...deltaEncode(values)));
+        const plainLength = varint(...values).length;
 
-        expect(decodeSortedIntegers(encoded)).toStrictEqual(values);
+        expect(deltaDecode(decodeVarints(encoded))).toStrictEqual(values);
         expect(encoded.length).toBeLessThanOrEqual(plainLength);
       }),
       FC_PARAMS,
@@ -247,7 +229,7 @@ describe('Property Compression & Serialization', () => {
   test('decoding arbitrary bytes returns a value or throws MalformedDataError, never anything else', () => {
     fc.assert(
       fc.property(fc.uint8Array({ maxLength: 24 }), (bytes) => {
-        for (const decode of [() => decodeVarint(bytes), () => decodeSortedIntegers(bytes)]) {
+        for (const decode of [() => decodeVarint(bytes), () => decodeVarints(bytes)]) {
           try {
             decode();
           } catch (error: unknown) {
@@ -259,15 +241,15 @@ describe('Property Compression & Serialization', () => {
     );
   });
 
-  test('deserializeIndex(serializeIndex(index)) restores the same index and re-serializes to identical bytes', () => {
+  test('a version 1 file loads as the same index and re-serializes to identical bytes', () => {
     fc.assert(
       fc.property(indexArb, (index) => {
         const bytes = serializeIndex(index);
-        const loaded = deserializeIndex(bytes);
+        const loaded = deserializeSegmentedIndex(bytes);
 
-        assertIndexConsistent(loaded);
-        expect(snapshotOf(loaded)).toStrictEqual(snapshotOf(index));
-        expect(serializeIndex(loaded)).toStrictEqual(bytes);
+        assertSegmentedIndexConsistent(loaded);
+        expect(viewSnapshot(loaded.reader)).toStrictEqual(viewSnapshot(index));
+        expect(serializeIndex(loaded.reader)).toStrictEqual(bytes);
       }),
       FC_PARAMS,
     );
@@ -292,7 +274,7 @@ describe('Property Compression & Serialization', () => {
           const extended = Uint8Array.from([...bytes, ...extra]);
 
           for (const corrupted of [flipped, truncated, extended]) {
-            expect(() => deserializeIndex(corrupted)).toThrow(CorruptedIndexError);
+            expect(() => deserializeSegmentedIndex(corrupted)).toThrow(CorruptedIndexError);
           }
         },
       ),
@@ -305,7 +287,7 @@ describe('Property Compression & Serialization', () => {
       fc.property(fc.boolean(), fc.uint8Array({ maxLength: 64 }), (withHeader, tail) => {
         const bytes = withHeader ? Uint8Array.from([0x4d, 0x4c, 0x49, 0x58, 0x01, ...tail]) : tail;
 
-        expect(() => deserializeIndex(bytes)).toThrow(CorruptedIndexError);
+        expect(() => deserializeSegmentedIndex(bytes)).toThrow(CorruptedIndexError);
       }),
       FC_PARAMS,
     );

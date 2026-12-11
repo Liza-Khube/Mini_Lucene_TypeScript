@@ -8,7 +8,6 @@ import { assertSegmentedIndexConsistent } from '../../../../src/data/segmented-i
 import {
   CorruptedIndexError,
   deserializeSegmentedIndex,
-  serializeIndex,
   serializeSegmentedIndex,
 } from '../../../../src/infrastructure/serialization/public-api.js';
 import { batch, rebuiltIndex, viewSnapshot, type DocSpec } from '../../data/segmented-index/fixtures.js';
@@ -16,6 +15,7 @@ import {
   VALID_RAW_INDEX,
   crcBytesLE,
   rawBody,
+  serializeIndex,
   varint,
   withEnvelope,
   type IRawIndex,

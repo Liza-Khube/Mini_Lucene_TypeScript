@@ -1,4 +1,4 @@
-import { InvertedIndex, toDocId, type IToken } from '../../data/inverted-index/public-api.js';
+import { toDocId, type IToken } from '../../data/inverted-index/public-api.js';
 import type { IIndexDocument } from '../../data/segmented-index/public-api.js';
 import { BinaryReader } from './binary-reader.js';
 import { BinaryWriter } from './binary-writer.js';
@@ -68,10 +68,6 @@ export function writeIndexFile(version: number, writeBody: (writer: BinaryWriter
   writeBody(writer);
   writer.writeUint32LE(crc32(writer.view()));
   return writer.toUint8Array();
-}
-
-export function serializeIndex(index: ISerializableIndex): Uint8Array {
-  return writeIndexFile(INDEX_FORMAT_VERSION, (writer) => writeIndexBody(writer, index));
 }
 
 function readUint32LE(bytes: Uint8Array, offset: number): number {
@@ -223,17 +219,4 @@ export function readIndexFile<T>(
     const detail = error instanceof Error ? error.message : String(error);
     throw new CorruptedIndexError(detail, { cause: error });
   }
-}
-
-export function deserializeIndex(bytes: Uint8Array): InvertedIndex {
-  return readIndexFile(bytes, [INDEX_FORMAT_VERSION], (reader) => {
-    const documents = readIndexBody(reader);
-    assertAtEnd(reader);
-
-    const index = new InvertedIndex();
-    for (const { source, tokens } of documents) {
-      index.addDocument(source, tokens);
-    }
-    return index;
-  });
 }
