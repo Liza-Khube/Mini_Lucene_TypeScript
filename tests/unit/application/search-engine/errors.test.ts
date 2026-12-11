@@ -10,6 +10,7 @@ import {
   ParseError,
   SearchEngine,
 } from '../../../../src/application/search-engine/public-api.js';
+import { rawBody, rawIndexBytes, varint, withEnvelope } from '../../infrastructure/serialization/fixtures.js';
 import { INVALID_TOP_K_CASES, README_CORPUS, createTempCorpus } from './fixtures.js';
 
 describe('Application SearchEngine Errors', () => {
@@ -345,6 +346,98 @@ describe('Application SearchEngine Errors', () => {
 
         expect(error).toBeInstanceOf(IndexFileError);
         expect(error).toMatchObject({ cause: expect.any(CorruptedIndexError) });
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test.each([
+      { name: 'an empty term', term: '' },
+      { name: 'an uppercase term', term: 'CAT' },
+      { name: 'a term with a space', term: 'two words' },
+      { name: 'a term with a letter outside a-z', term: 'café' },
+    ])(
+      'should reject an index file with a valid checksum and $name that the analyzer never produces',
+      async ({ term }) => {
+        const temp = await createTempCorpus({});
+        try {
+          const filePath = join(temp.dirPath, 'odd-term.bin');
+          await writeFile(
+            filePath,
+            rawIndexBytes({
+              documents: [{ source: 'a.txt', length: 1 }],
+              terms: [{ term, docIdGaps: [0], postings: [{ positionGaps: [1] }] }],
+            }),
+          );
+          const engine = new SearchEngine({ clock: () => 0 });
+          engine.indexDocuments(README_CORPUS);
+          const statsBefore = engine.stats();
+          const searchBefore = engine.search('people');
+
+          const error = await catchAsync(engine.load(filePath));
+
+          expect(error).toBeInstanceOf(IndexFileError);
+          expect(error).toMatchObject({
+            filePath,
+            message: `Cannot load index file "${filePath}": Corrupted index data: term "${term}" cannot be produced by the text analyzer`,
+            cause: expect.any(CorruptedIndexError),
+          });
+          expect(engine.stats()).toStrictEqual(statsBefore);
+          expect(engine.search('people')).toStrictEqual(searchBefore);
+        } finally {
+          await temp.cleanup();
+        }
+      },
+    );
+
+    test('should reject an odd term that only a deleted document of a version 2 file contains', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'odd-deleted-term.bin');
+        const segment = rawBody({
+          documents: [
+            { source: 'a.txt', length: 1 },
+            { source: 'b.txt', length: 1 },
+          ],
+          terms: [
+            { term: '', docIdGaps: [1], postings: [{ positionGaps: [1] }] },
+            { term: 'cat', docIdGaps: [0], postings: [{ positionGaps: [1] }] },
+          ],
+        });
+        await writeFile(filePath, withEnvelope([...varint(1), ...segment, ...varint(1, 1)], 2));
+
+        const error = await catchAsync(new SearchEngine().load(filePath));
+
+        expect(error).toBeInstanceOf(IndexFileError);
+        expect(error).toMatchObject({
+          message: `Cannot load index file "${filePath}": Corrupted index data: term "" cannot be produced by the text analyzer`,
+        });
+      } finally {
+        await temp.cleanup();
+      }
+    });
+
+    test('should load a version 2 file with one deleted document when every term is a token', async () => {
+      const temp = await createTempCorpus({});
+      try {
+        const filePath = join(temp.dirPath, 'deleted-document.bin');
+        const segment = rawBody({
+          documents: [
+            { source: 'a.txt', length: 1 },
+            { source: 'b.txt', length: 1 },
+          ],
+          terms: [
+            { term: 'cat', docIdGaps: [0], postings: [{ positionGaps: [1] }] },
+            { term: 'dog', docIdGaps: [1], postings: [{ positionGaps: [1] }] },
+          ],
+        });
+        await writeFile(filePath, withEnvelope([...varint(1), ...segment, ...varint(1, 1)], 2));
+        const engine = new SearchEngine({ clock: () => 0 });
+
+        await engine.load(filePath);
+
+        expect(engine.stats()).toMatchObject({ documentCount: 1, deletedCount: 1 });
+        expect(engine.search('cat').hits.map((hit) => hit.source)).toStrictEqual(['a.txt']);
       } finally {
         await temp.cleanup();
       }
