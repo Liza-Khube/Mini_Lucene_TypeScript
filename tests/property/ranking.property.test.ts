@@ -42,7 +42,120 @@ function buildScoringIndex(docs: readonly (readonly string[])[]): IScoringIndex 
   };
 }
 
+interface IReferenceQuery {
+  readonly text: string;
+  readonly positiveTerms: readonly string[];
+  readonly matches: (words: readonly string[]) => boolean;
+}
+
+const RELATIVE_TOLERANCE = 1e-9;
+
+const has = (words: readonly string[], term: string): boolean => words.includes(term);
+
+const hasPhrase = (words: readonly string[], first: string, second: string): boolean =>
+  words.some((word, i) => word === first && words[i + 1] === second);
+
+const REFERENCE_QUERIES: readonly IReferenceQuery[] = [
+  { text: 'cat', positiveTerms: ['cat'], matches: (w) => has(w, 'cat') },
+  { text: 'cat OR dog', positiveTerms: ['cat', 'dog'], matches: (w) => has(w, 'cat') || has(w, 'dog') },
+  { text: 'cat OR cat OR dog', positiveTerms: ['cat', 'dog'], matches: (w) => has(w, 'cat') || has(w, 'dog') },
+  {
+    text: 'cat OR dog OR bird OR fish OR pad',
+    positiveTerms: ['cat', 'dog', 'bird', 'fish', 'pad'],
+    matches: (w) => w.length > 0,
+  },
+  { text: 'cat dog', positiveTerms: ['cat', 'dog'], matches: (w) => has(w, 'cat') && has(w, 'dog') },
+  { text: '"cat dog"', positiveTerms: ['cat', 'dog'], matches: (w) => hasPhrase(w, 'cat', 'dog') },
+  { text: 'cat AND NOT bird', positiveTerms: ['cat'], matches: (w) => has(w, 'cat') && !has(w, 'bird') },
+  { text: 'NOT cat', positiveTerms: [], matches: (w) => !has(w, 'cat') },
+  { text: 'NOT NOT cat', positiveTerms: ['cat'], matches: (w) => has(w, 'cat') },
+  { text: 'dog OR NOT cat', positiveTerms: ['dog'], matches: (w) => has(w, 'dog') || !has(w, 'cat') },
+  {
+    text: 'NOT cat OR (cat AND dog)',
+    positiveTerms: ['cat', 'dog'],
+    matches: (w) => !has(w, 'cat') || (has(w, 'cat') && has(w, 'dog')),
+  },
+  { text: 'cta~', positiveTerms: ['cat'], matches: (w) => has(w, 'cat') },
+];
+
+function referenceScores(
+  docs: readonly (readonly string[])[],
+  terms: readonly string[],
+  k1: number,
+  b: number,
+): number[] {
+  const documentCount = docs.length;
+  const averageLength = docs.reduce((sum, words) => sum + words.length, 0) / documentCount;
+  return docs.map((words) => {
+    let score = 0;
+    for (const term of new Set(terms)) {
+      const tf = words.filter((word) => word === term).length;
+      if (tf > 0) {
+        const df = docs.filter((other) => other.includes(term)).length;
+        const idf = Math.log(1 + (documentCount - df + 0.5) / (df + 0.5));
+        score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * words.length) / averageLength));
+      }
+    }
+    return score;
+  });
+}
+
+function toleranceFor(expected: number): number {
+  return RELATIVE_TOLERANCE * Math.max(1, Math.abs(expected));
+}
+
 describe('Property Ranking', () => {
+  test('matches a direct BM25 computation over the document texts for every query shape, topK, k1 and b', () => {
+    const wordArb = fc.constantFrom('cat', 'dog', 'bird', 'fish', 'pad');
+    const denseDocsArb = fc.array(fc.array(wordArb, { maxLength: 12 }), { minLength: 1, maxLength: 15 });
+    const sparseDocsArb = fc.array(
+      fc.oneof(
+        { arbitrary: fc.constant<string[]>([]), weight: 3 },
+        { arbitrary: fc.array(wordArb, { minLength: 1, maxLength: 2 }), weight: 1 },
+      ),
+      { minLength: 1, maxLength: 15 },
+    );
+
+    fc.assert(
+      fc.property(
+        validK1Arb,
+        validBArb,
+        fc.oneof(denseDocsArb, sparseDocsArb),
+        fc.constantFrom(...REFERENCE_QUERIES),
+        fc.integer({ min: 0, max: 16 }),
+        (k1, b, docs, query, topK) => {
+          const sources = docs.map((_, index) => `doc-${String(index).padStart(2, '0')}.txt`);
+          const engine = new SearchEngine({ bm25: { k1, b }, clock: () => 0 });
+          engine.indexDocuments(
+            docs.map((words, index) => ({ source: sources[index]!, rawText: words.join(' ') })),
+          );
+          const expectedScores = referenceScores(docs, query.positiveTerms, k1, b);
+          const matching = sources.filter((_, index) => query.matches(docs[index]!));
+
+          const result = engine.search(query.text, { topK });
+
+          expect(result.status).toBe('ok');
+          expect(result.totalHits).toBe(matching.length);
+          expect(result.hits).toHaveLength(Math.min(topK, matching.length));
+
+          for (const hit of result.hits) {
+            const expected = expectedScores[sources.indexOf(hit.source)]!;
+            expect(matching).toContain(hit.source);
+            expect(Math.abs(hit.score - expected)).toBeLessThanOrEqual(toleranceFor(expected));
+          }
+
+          const returned = new Set(result.hits.map((hit) => hit.source));
+          const lowestReturned = result.hits.at(-1)?.score ?? Number.POSITIVE_INFINITY;
+          for (const source of matching.filter((candidate) => !returned.has(candidate))) {
+            const expected = expectedScores[sources.indexOf(source)]!;
+            expect(expected).toBeLessThanOrEqual(lowestReturned + toleranceFor(lowestReturned));
+          }
+        },
+      ),
+      FC_ENGINE_PARAMS,
+    );
+  });
+
   test('produces finite non-negative scores in descending score / ascending DocId order across all valid k1 and b', () => {
     const docTextArb = fc.oneof(
       fc.constant(''),
@@ -71,6 +184,7 @@ describe('Property Ranking', () => {
 
           const result = engine.search(query, { topK: docTexts.length });
           expect(result.status).toBe('ok');
+          expect(result.hits).toHaveLength(Math.min(docTexts.length, result.totalHits));
 
           for (let i = 0; i < result.hits.length; i += 1) {
             const hit = result.hits[i]!;
@@ -151,6 +265,8 @@ describe('Property Ranking', () => {
           const full = ranker.rank(new Set(allIds), ['cat', 'dog']);
           const topK = ranker.rank(new Set(shuffledIds), ['cat', 'dog'], k);
 
+          expect(full).toHaveLength(docs.length);
+          expect(topK).toHaveLength(Math.min(k, docs.length));
           expect(topK).toStrictEqual(full.slice(0, k));
 
           const engine = new SearchEngine({ bm25: { k1, b }, clock: () => 0 });
@@ -160,6 +276,10 @@ describe('Property Ranking', () => {
           const engineFull = engine.search('cat OR dog', { topK: docs.length });
           const engineTopK = engine.search('cat OR dog', { topK: k });
 
+          expect(engineFull.totalHits).toBe(docs.length);
+          expect(engineFull.hits).toHaveLength(docs.length);
+          expect(engineTopK.totalHits).toBe(docs.length);
+          expect(engineTopK.hits).toHaveLength(Math.min(k, docs.length));
           expect(engineTopK.hits).toStrictEqual(engineFull.hits.slice(0, k));
         },
       ),
