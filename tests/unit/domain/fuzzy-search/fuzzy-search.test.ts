@@ -136,6 +136,48 @@ describe('Domain Fuzzy search', () => {
     test('should not be capped at MAX_FUZZY_DISTANCE', () => {
       expect(levenshteinDistance('cat', 'cathedral')).toBe(6);
     });
+
+    describe('with a maximum distance', () => {
+      test.each([
+        { a: 'cat', b: 'cat', max: 0, expected: 0 },
+        { a: '', b: '', max: 0, expected: 0 },
+        { a: 'cat', b: 'cut', max: 0, expected: 1 },
+        { a: 'cat', b: 'cut', max: 1, expected: 1 },
+        { a: 'flaw', b: 'lawn', max: 2, expected: 2 },
+        { a: 'kitten', b: 'sitting', max: 3, expected: 3 },
+        { a: 'abc', b: 'xyz', max: 5, expected: 3 },
+        { a: 'ab', b: '', max: 2, expected: 2 },
+        { a: 'xxab', b: 'ab', max: 2, expected: 2 },
+        { a: 'ab', b: 'xxab', max: 2, expected: 2 },
+        { a: 'abxxcd', b: 'abcd', max: 2, expected: 2 },
+        { a: 'abcd', b: 'abxxcd', max: 2, expected: 2 },
+        { a: 'ababababab', b: 'bababababa', max: 2, expected: 2 },
+        { a: 'abcdefgh', b: 'bcdefghx', max: 2, expected: 2 },
+      ])('should return the distance $expected of "$a" and "$b" that is within $max', ({ a, b, max, expected }) => {
+        expect(levenshteinDistance(a, b, max)).toBe(expected);
+      });
+
+      test.each([
+        { a: 'flaw', b: 'lawn', max: 1 },
+        { a: 'ab', b: 'ba', max: 1 },
+        { a: 'kitten', b: 'sitting', max: 2 },
+        { a: 'abcd', b: 'wxyz', max: 1 },
+        { a: 'abcdefgh', b: 'cdefghxy', max: 2 },
+        { a: 'abc', b: '', max: 2 },
+        { a: '', b: 'abc', max: 2 },
+        { a: 'cat', b: 'cat123', max: 2 },
+        { a: 'cat123', b: 'cat', max: 2 },
+        { a: 'cat', b: 'cathedral', max: 2 },
+      ])('should return one more than $max for "$a" and "$b" whose distance is above $max', ({ a, b, max }) => {
+        expect(levenshteinDistance(a, b, max)).toBe(max + 1);
+      });
+
+      test('should compute the distance of two words of 20 000 letters within the limit', () => {
+        expect(levenshteinDistance('ab'.repeat(10_000), 'ba'.repeat(10_000), 2)).toBe(2);
+        expect(levenshteinDistance('a'.repeat(20_000), `${'a'.repeat(19_999)}b`, 2)).toBe(1);
+        expect(levenshteinDistance('a'.repeat(20_000), 'b'.repeat(20_000), 2)).toBe(3);
+      });
+    });
   });
 
   describe('exact match in the dictionary', () => {
@@ -286,25 +328,32 @@ describe('Domain Fuzzy search', () => {
       expect(findFuzzyMatches(term, dictionaryOf(candidate))).toEqual([]);
     });
 
-    test('should not compute the distance to a candidate whose length differs by more than 2', () => {
+    test('should compute the distance to every candidate only up to MAX_FUZZY_DISTANCE', () => {
       vi.mocked(levenshteinDistance).mockClear();
 
-      findFuzzyMatches('cat', dictionaryOf('', 'c', 'ca', 'cart', 'catch', 'cattle', 'cathedral'));
+      findFuzzyMatches('cat', dictionaryOf('', 'ca', 'cart', 'cathedral'));
 
       expect(vi.mocked(levenshteinDistance).mock.calls).toEqual([
-        ['cat', 'c'],
-        ['cat', 'ca'],
-        ['cat', 'cart'],
-        ['cat', 'catch'],
+        ['cat', '', MAX_FUZZY_DISTANCE],
+        ['cat', 'ca', MAX_FUZZY_DISTANCE],
+        ['cat', 'cart', MAX_FUZZY_DISTANCE],
+        ['cat', 'cathedral', MAX_FUZZY_DISTANCE],
       ]);
     });
 
-    test('should not compute any distance for a very long word over a dictionary of short terms', () => {
+    test('should return no match for a very long word over a dictionary of short terms', () => {
       const words = Array.from({ length: 3000 }, (_, i) => `term${i}`);
-      vi.mocked(levenshteinDistance).mockClear();
 
       expect(findFuzzyMatches('a'.repeat(100_000), dictionaryOf(...words))).toEqual([]);
-      expect(levenshteinDistance).not.toHaveBeenCalled();
+    });
+
+    test('should match a very long word against dictionary terms of similar length', () => {
+      const word = 'a'.repeat(20_000);
+      const close = `${'a'.repeat(19_999)}b`;
+
+      expect(findFuzzyMatches(word, dictionaryOf(close, `${word}bcd`, 'b'.repeat(20_000)))).toEqual([
+        { term: close, distance: 1 },
+      ]);
     });
   });
 

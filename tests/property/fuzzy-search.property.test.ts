@@ -19,6 +19,12 @@ const dictionaryWordsArb: fc.Arbitrary<string[]> = fc.array(wordArb, {
   maxLength: 40,
 });
 
+const smallAlphabetWordArb: fc.Arbitrary<string> = fc.string({
+  unit: fc.constantFrom('a', 'b', 'c'),
+  minLength: 0,
+  maxLength: 12,
+});
+
 describe('Property FuzzySearch', () => {
   test('levenshteinDistance is a metric (non-negative, identity, symmetric, triangle inequality)', () => {
     fc.assert(
@@ -34,6 +40,22 @@ describe('Property FuzzySearch', () => {
         expect(dAB === 0).toBe(a === b);
         expect(dAC).toBeLessThanOrEqual(dAB + dBC);
       }),
+      FC_PARAMS,
+    );
+  });
+
+  test('levenshteinDistance with a maximum distance equals the exact distance capped at one more than the maximum', () => {
+    fc.assert(
+      fc.property(
+        smallAlphabetWordArb,
+        smallAlphabetWordArb,
+        fc.integer({ min: 0, max: 4 }),
+        (a, b, maxDistance) => {
+          expect(levenshteinDistance(a, b, maxDistance)).toBe(
+            Math.min(levenshteinDistance(a, b), maxDistance + 1),
+          );
+        },
+      ),
       FC_PARAMS,
     );
   });
