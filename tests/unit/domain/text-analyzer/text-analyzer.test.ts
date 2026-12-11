@@ -349,6 +349,14 @@ describe('Domain TextAnalyzer', () => {
       expect(isToken(text)).toBe(false);
     });
 
+    test.each(['the', 'cats', 'running'])(
+      'should accept %j although the analyzer never stores it as a term',
+      (text) => {
+        expect(isToken(text)).toBe(true);
+        expect(terms(analyzer, text)).not.toContain(text);
+      },
+    );
+
     test('should accept every term that the analyzer produces', () => {
       const produced = terms(analyzer, 'The CATS were RUNNING to 3 Gyroscopic replacements, café-naïve');
 
