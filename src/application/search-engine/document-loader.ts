@@ -89,15 +89,23 @@ export function getErrorCode(error: unknown): string | undefined {
 function toDirectoryError(
   rootDir: string,
   targetPath: string,
+  kind: 'Directory' | 'File',
   error: unknown,
 ): IndexDirectoryError {
-  const code = getErrorCode(error);
-  if (code === 'ENOENT') {
-    const label = targetPath === rootDir ? 'Directory' : 'File';
-    return new IndexDirectoryError(rootDir, `${label} "${targetPath}" does not exist`, {
+  if (getErrorCode(error) === 'ENOENT') {
+    return new IndexDirectoryError(rootDir, `${kind} "${targetPath}" does not exist`, {
       cause: error,
     });
   }
+  return toReadError(rootDir, targetPath, error);
+}
+
+function toReadError(
+  rootDir: string,
+  targetPath: string,
+  error: unknown,
+): IndexDirectoryError {
+  const code = getErrorCode(error);
   if (code === 'EACCES' || code === 'EPERM') {
     return new IndexDirectoryError(rootDir, `Permission denied reading "${targetPath}"`, {
       cause: error,
@@ -114,7 +122,7 @@ async function safeStat(rootDir: string, targetPath: string): Promise<Stats> {
   try {
     return await stat(targetPath);
   } catch (error: unknown) {
-    throw toDirectoryError(rootDir, targetPath, error);
+    throw toDirectoryError(rootDir, targetPath, 'Directory', error);
   }
 }
 
@@ -122,7 +130,7 @@ async function safeRealpath(rootDir: string, targetPath: string): Promise<string
   try {
     return await realpath(targetPath);
   } catch (error: unknown) {
-    throw toDirectoryError(rootDir, targetPath, error);
+    throw toDirectoryError(rootDir, targetPath, 'Directory', error);
   }
 }
 
@@ -130,7 +138,7 @@ async function safeReadDir(rootDir: string, dirPath: string): Promise<Dirent[]> 
   try {
     return await readdir(dirPath, { withFileTypes: true });
   } catch (error: unknown) {
-    throw toDirectoryError(rootDir, dirPath, error);
+    throw toDirectoryError(rootDir, dirPath, 'Directory', error);
   }
 }
 
@@ -138,7 +146,7 @@ async function safeReadUtf8(rootDir: string, filePath: string): Promise<string> 
   try {
     return await readFile(filePath, 'utf8');
   } catch (error: unknown) {
-    throw toDirectoryError(rootDir, filePath, error);
+    throw toDirectoryError(rootDir, filePath, 'File', error);
   }
 }
 
@@ -195,7 +203,7 @@ async function processSymbolicLink(
       });
       return;
     }
-    throw toDirectoryError(context.rootDir, entryFsPath, error);
+    throw toReadError(context.rootDir, entryFsPath, error);
   }
 
   if (targetStats.isDirectory()) {
@@ -260,7 +268,7 @@ export async function loadDocumentsFromPath(path: string): Promise<ILoadedDirect
     if (getErrorCode(error) === 'ENOENT') {
       throw new IndexDirectoryError(path, `Path "${path}" does not exist`, { cause: error });
     }
-    throw toDirectoryError(path, path, error);
+    throw toReadError(path, path, error);
   }
 
   if (pathStats.isDirectory()) {

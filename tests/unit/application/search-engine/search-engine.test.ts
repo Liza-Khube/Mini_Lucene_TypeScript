@@ -341,6 +341,25 @@ describe('Application SearchEngine', () => {
         await external.cleanup();
       }
     });
+
+    test('should read a subdirectory once when a link inside it points back to it', async () => {
+      const corpus = await createTempCorpus({ 'sub/nested.txt': 'signal nested' });
+
+      try {
+        await symlink(join(corpus.dirPath, 'sub'), join(corpus.dirPath, 'sub', 'loop'), 'junction');
+
+        const engine = new SearchEngine();
+        const result = await engine.index(corpus.dirPath);
+
+        expect(result.documentCount).toBe(1);
+        expect(engine.search('nested').hits.map((hit) => hit.source)).toStrictEqual([
+          join(corpus.dirPath, 'sub', 'nested.txt'),
+        ]);
+        expect(result.skippedFiles).toStrictEqual([]);
+      } finally {
+        await corpus.cleanup();
+      }
+    });
   });
 
   describe('search behavior', () => {
