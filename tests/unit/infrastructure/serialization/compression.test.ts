@@ -4,13 +4,11 @@ import {
   MAX_VARINT_BYTES,
   MalformedDataError,
   crc32,
-  decodeSortedIntegers,
   decodeVarint,
   deltaDecode,
   deltaEncode,
-  encodeSortedIntegers,
-  encodeVarint,
 } from '../../../../src/infrastructure/serialization/public-api.js';
+import { decodeVarints, varint } from './fixtures.js';
 
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
@@ -25,7 +23,7 @@ describe('Infrastructure Compression', () => {
     });
   });
 
-  describe('encodeVarint', () => {
+  describe('BinaryWriter.writeVarint', () => {
     test.each([
       { value: 0, expected: [0x00] },
       { value: 1, expected: [0x01] },
@@ -39,7 +37,7 @@ describe('Infrastructure Compression', () => {
       { value: 2_097_151, expected: [0xff, 0xff, 0x7f] },
       { value: 2_097_152, expected: [0x80, 0x80, 0x80, 0x01] },
     ])('should encode $value as $expected (7-bit groups, low group first)', ({ value, expected }) => {
-      expect([...encodeVarint(value)]).toStrictEqual(expected);
+      expect(varint(value)).toStrictEqual(expected);
     });
 
     test.each([
@@ -58,7 +56,7 @@ describe('Infrastructure Compression', () => {
         expected: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f],
       },
     ])('should encode the 32-bit / 53-bit boundary $name without bitwise overflow', ({ value, expected }) => {
-      expect([...encodeVarint(value)]).toStrictEqual(expected);
+      expect(varint(value)).toStrictEqual(expected);
     });
 
     test.each([
@@ -73,18 +71,31 @@ describe('Infrastructure Compression', () => {
       { value: 2 ** 42, length: 7 },
       { value: MAX_SAFE, length: MAX_VARINT_BYTES },
     ])('should use $length byte(s) for $value', ({ value, length }) => {
-      expect(encodeVarint(value)).toHaveLength(length);
+      expect(varint(value)).toHaveLength(length);
     });
 
     test('should set the continuation bit on every byte except the last one', () => {
-      const bytes = [...encodeVarint(2 ** 40 + 12_345)];
+      const bytes = varint(2 ** 40 + 12_345);
 
       expect(bytes.slice(0, -1).every((b) => b >= 0x80)).toBe(true);
       expect(bytes.at(-1)!).toBeLessThan(0x80);
     });
 
     test('should encode -0 as 0', () => {
-      expect([...encodeVarint(-0)]).toStrictEqual([0x00]);
+      expect(varint(-0)).toStrictEqual([0x00]);
+    });
+
+    test.each([
+      { value: 0, expected: [0x00] },
+      { value: 300, expected: [0xac, 0x02] },
+      { value: MAX_SAFE, expected: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f] },
+    ])('should append $value as $expected after the bytes already written', ({ value, expected }) => {
+      const writer = new BinaryWriter();
+      writer.writeByte(0x2a);
+
+      writer.writeVarint(value);
+
+      expect([...writer.view()]).toStrictEqual([0x2a, ...expected]);
     });
 
     test.each([
@@ -94,19 +105,25 @@ describe('Infrastructure Compression', () => {
       { name: 'positive Infinity', value: Number.POSITIVE_INFINITY },
       { name: 'negative Infinity', value: Number.NEGATIVE_INFINITY },
       { name: 'unsafe integer 2^53', value: 2 ** 53 },
-    ])('should throw RangeError for a $name value', ({ value }) => {
-      expect(() => encodeVarint(value)).toThrow(RangeError);
-      expect(() => encodeVarint(value)).toThrow(
+    ])('should throw RangeError for a $name value and write nothing', ({ value }) => {
+      const writer = new BinaryWriter();
+      writer.writeByte(0x2a);
+
+      expect(() => writer.writeVarint(value)).toThrow(RangeError);
+      expect(() => writer.writeVarint(value)).toThrow(
         `Varint value must be a non-negative safe integer, got ${value}`,
       );
+      expect([...writer.view()]).toStrictEqual([0x2a]);
     });
 
-    test('should return a fresh Uint8Array on every call', () => {
-      const first = encodeVarint(300);
+    test('should return a fresh Uint8Array from toUint8Array on every call', () => {
+      const writer = new BinaryWriter();
+      writer.writeVarint(300);
+      const first = writer.toUint8Array();
       first[0] = 0;
 
-      expect(encodeVarint(300)).toBeInstanceOf(Uint8Array);
-      expect([...encodeVarint(300)]).toStrictEqual([0xac, 0x02]);
+      expect(writer.toUint8Array()).toBeInstanceOf(Uint8Array);
+      expect([...writer.toUint8Array()]).toStrictEqual([0xac, 0x02]);
     });
   });
 
@@ -136,7 +153,7 @@ describe('Infrastructure Compression', () => {
     });
 
     test('should read sequential varints by chaining nextOffset', () => {
-      const bytes = bytesOf(...encodeVarint(1), ...encodeVarint(128), ...encodeVarint(2 ** 32));
+      const bytes = bytesOf(...varint(1, 128, 2 ** 32));
       const values: number[] = [];
 
       let offset = 0;
@@ -216,37 +233,6 @@ describe('Infrastructure Compression', () => {
       expect(() => decodeVarint(bytesOf(0x01, 0x02), offset)).toThrow(
         `Offset must be an integer in [0, 2], got ${offset}`,
       );
-    });
-  });
-
-  describe('BinaryWriter.writeVarint', () => {
-    test.each([
-      { value: 0, expected: [0x00] },
-      { value: 300, expected: [0xac, 0x02] },
-      { value: MAX_SAFE, expected: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x0f] },
-    ])('should append $value as $expected after the bytes already written', ({ value, expected }) => {
-      const writer = new BinaryWriter();
-      writer.writeByte(0x2a);
-
-      writer.writeVarint(value);
-
-      expect([...writer.view()]).toStrictEqual([0x2a, ...expected]);
-    });
-
-    test.each([
-      { name: 'negative', value: -1 },
-      { name: 'fractional', value: 1.5 },
-      { name: 'NaN', value: Number.NaN },
-      { name: 'unsafe integer 2^53', value: 2 ** 53 },
-    ])('should throw RangeError for a $name value and write nothing', ({ value }) => {
-      const writer = new BinaryWriter();
-      writer.writeByte(0x2a);
-
-      expect(() => writer.writeVarint(value)).toThrow(RangeError);
-      expect(() => writer.writeVarint(value)).toThrow(
-        `Varint value must be a non-negative safe integer, got ${value}`,
-      );
-      expect([...writer.view()]).toStrictEqual([0x2a]);
     });
   });
 
@@ -368,67 +354,48 @@ describe('Infrastructure Compression', () => {
     });
   });
 
-  describe('encodeSortedIntegers (delta + varint)', () => {
-    test('should encode an empty sequence as zero bytes', () => {
-      expect(encodeSortedIntegers([])).toHaveLength(0);
-    });
-
+  describe('delta gaps written as varints', () => {
     test.each([
+      { values: [], expected: [] },
       { values: [0], expected: [0x00] },
       { values: [1, 128, 130], expected: [0x01, 0x7f, 0x02] },
       { values: [1000, 1001, 1002], expected: [0xe8, 0x07, 0x01, 0x01] },
       { values: [2 ** 32, 2 ** 32 + 1], expected: [0x80, 0x80, 0x80, 0x80, 0x10, 0x01] },
     ])('should write the varint gaps of $values as $expected', ({ values, expected }) => {
-      expect([...encodeSortedIntegers(values)]).toStrictEqual(expected);
+      expect(varint(...deltaEncode(values))).toStrictEqual(expected);
     });
 
     test('should be much smaller than plain varints for dense large values', () => {
       const values = Array.from({ length: 100 }, (_, i) => 1_000_000 + i);
-      const plainLength = values.reduce((sum, v) => sum + encodeVarint(v).length, 0);
 
-      const encoded = encodeSortedIntegers(values);
-
-      expect(plainLength).toBe(300);
-      expect(encoded).toHaveLength(3 + 99);
-    });
-
-    test('should reject unsorted input like deltaEncode', () => {
-      expect(() => encodeSortedIntegers([5, 2])).toThrow(RangeError);
-      expect(() => encodeSortedIntegers([-1])).toThrow(RangeError);
-    });
-  });
-
-  describe('decodeSortedIntegers', () => {
-    test('should decode zero bytes as an empty sequence', () => {
-      expect(decodeSortedIntegers(new Uint8Array(0))).toStrictEqual([]);
+      expect(varint(...values)).toHaveLength(300);
+      expect(varint(...deltaEncode(values))).toHaveLength(3 + 99);
     });
 
     test.each([
+      [[]],
       [[0]],
       [[1, 128, 130]],
       [[0, 1, 2, 3, 4, 5]],
       [[127, 128, 16_383, 16_384, 2 ** 31, 2 ** 32, MAX_SAFE]],
-    ])('should invert encodeSortedIntegers for %j', (values) => {
-      expect(decodeSortedIntegers(encodeSortedIntegers(values))).toStrictEqual(values);
+    ])('should read %j back from its varint gaps', (values) => {
+      const bytes = bytesOf(...varint(...deltaEncode(values)));
+
+      expect(deltaDecode(decodeVarints(bytes))).toStrictEqual(values);
     });
 
-    test('should reject a zero gap (duplicate value) with MalformedDataError', () => {
-      expect(() => decodeSortedIntegers(bytesOf(0x01, 0x00))).toThrow(MalformedDataError);
-      expect(() => decodeSortedIntegers(bytesOf(0x01, 0x00))).toThrow(
-        'Non-ascending value at index 1 (gap 0)',
+    test('should reject a zero gap read from varints with RangeError', () => {
+      expect(() => deltaDecode(decodeVarints(bytesOf(0x01, 0x00)))).toThrow(RangeError);
+      expect(() => deltaDecode(decodeVarints(bytesOf(0x01, 0x00)))).toThrow(
+        'Gap at index 1 must be a positive safe integer, got 0',
       );
     });
 
-    test('should reject a truncated trailing varint with MalformedDataError', () => {
-      expect(() => decodeSortedIntegers(bytesOf(0x01, 0x80))).toThrow(MalformedDataError);
-      expect(() => decodeSortedIntegers(bytesOf(0x01, 0x80))).toThrow('Truncated varint at offset 1');
-    });
+    test('should reject a running sum above Number.MAX_SAFE_INTEGER read from varints with RangeError', () => {
+      const bytes = bytesOf(...varint(MAX_SAFE, 1));
 
-    test('should reject a running sum above Number.MAX_SAFE_INTEGER with MalformedDataError', () => {
-      const bytes = bytesOf(...encodeVarint(MAX_SAFE), 0x01);
-
-      expect(() => decodeSortedIntegers(bytes)).toThrow(MalformedDataError);
-      expect(() => decodeSortedIntegers(bytes)).toThrow(
+      expect(() => deltaDecode(decodeVarints(bytes))).toThrow(RangeError);
+      expect(() => deltaDecode(decodeVarints(bytes))).toThrow(
         'Decoded value at index 1 exceeds Number.MAX_SAFE_INTEGER',
       );
     });

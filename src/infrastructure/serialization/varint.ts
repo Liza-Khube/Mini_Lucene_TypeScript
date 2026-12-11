@@ -17,17 +17,6 @@ function assertVarintValue(value: number): void {
   }
 }
 
-export function varintLength(value: number): number {
-  assertVarintValue(value);
-  let length = 1;
-  let rest = value;
-  while (rest >= GROUP_BASE) {
-    rest = Math.floor(rest / GROUP_BASE);
-    length += 1;
-  }
-  return length;
-}
-
 export function writeVarintAt(target: Uint8Array, offset: number, value: number): number {
   assertVarintValue(value);
   let position = offset;
@@ -39,12 +28,6 @@ export function writeVarintAt(target: Uint8Array, offset: number, value: number)
   }
   target[position] = rest;
   return position + 1;
-}
-
-export function encodeVarint(value: number): Uint8Array {
-  const bytes = new Uint8Array(varintLength(value));
-  writeVarintAt(bytes, 0, value);
-  return bytes;
 }
 
 export function decodeVarint(bytes: Uint8Array, offset = 0): IVarintDecodeResult {

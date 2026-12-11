@@ -6,10 +6,11 @@ import {
   type IToken,
 } from '../../../../src/data/inverted-index/public-api.js';
 import {
+  BinaryWriter,
   INDEX_FILE_MAGIC,
   INDEX_FORMAT_VERSION,
   crc32,
-  encodeVarint,
+  decodeVarint,
 } from '../../../../src/infrastructure/serialization/public-api.js';
 
 export type DocSpec = readonly [source: string, tokens: readonly IToken[]];
@@ -81,7 +82,22 @@ export const snapshotOf = (index: InvertedIndex): IIndexSnapshot => {
   };
 };
 
-export const varint = (...values: number[]): number[] => values.flatMap((v) => [...encodeVarint(v)]);
+export const varint = (...values: number[]): number[] => {
+  const writer = new BinaryWriter();
+  writer.writeVarints(values);
+  return [...writer.view()];
+};
+
+export const decodeVarints = (bytes: Uint8Array): number[] => {
+  const values: number[] = [];
+  let offset = 0;
+  while (offset < bytes.length) {
+    const { value, nextOffset } = decodeVarint(bytes, offset);
+    values.push(value);
+    offset = nextOffset;
+  }
+  return values;
+};
 
 export const utf8 = (text: string): number[] => {
   const bytes = new TextEncoder().encode(text);

@@ -17,15 +17,13 @@ import {
   CorruptedIndexError,
   MAX_VARINT_BYTES,
   MalformedDataError,
-  decodeSortedIntegers,
   decodeVarint,
   deltaDecode,
   deltaEncode,
   deserializeIndex,
-  encodeSortedIntegers,
-  encodeVarint,
   serializeIndex,
 } from '../../src/infrastructure/serialization/public-api.js';
+import { decodeVarints, varint } from '../unit/infrastructure/serialization/fixtures.js';
 import {
   FC_ENGINE_PARAMS,
   FC_PARAMS,
@@ -180,7 +178,7 @@ describe('Property Compression & Serialization', () => {
   test('varint round-trips any non-negative safe integer with a minimal, self-terminating encoding', () => {
     fc.assert(
       fc.property(varintValueArb, (value) => {
-        const bytes = encodeVarint(value);
+        const bytes = Uint8Array.from(varint(value));
 
         expect(decodeVarint(bytes)).toStrictEqual({ value, nextOffset: bytes.length });
         expect(bytes.length).toBe(expectedVarintLength(value));
@@ -198,7 +196,7 @@ describe('Property Compression & Serialization', () => {
   test('concatenated varints decode back to the original sequence', () => {
     fc.assert(
       fc.property(fc.array(varintValueArb, { maxLength: 40 }), (values) => {
-        const bytes = Uint8Array.from(values.flatMap((v) => [...encodeVarint(v)]));
+        const bytes = Uint8Array.from(varint(...values));
 
         const decoded: number[] = [];
         let offset = 0;
@@ -234,10 +232,10 @@ describe('Property Compression & Serialization', () => {
   test('decode(encode(xs)) = xs for delta + varint, and it never takes more bytes than plain varints', () => {
     fc.assert(
       fc.property(ascendingArb, (values) => {
-        const encoded = encodeSortedIntegers(values);
-        const plainLength = values.reduce((sum, v) => sum + encodeVarint(v).length, 0);
+        const encoded = Uint8Array.from(varint(...deltaEncode(values)));
+        const plainLength = varint(...values).length;
 
-        expect(decodeSortedIntegers(encoded)).toStrictEqual(values);
+        expect(deltaDecode(decodeVarints(encoded))).toStrictEqual(values);
         expect(encoded.length).toBeLessThanOrEqual(plainLength);
       }),
       FC_PARAMS,
@@ -247,7 +245,7 @@ describe('Property Compression & Serialization', () => {
   test('decoding arbitrary bytes returns a value or throws MalformedDataError, never anything else', () => {
     fc.assert(
       fc.property(fc.uint8Array({ maxLength: 24 }), (bytes) => {
-        for (const decode of [() => decodeVarint(bytes), () => decodeSortedIntegers(bytes)]) {
+        for (const decode of [() => decodeVarint(bytes), () => decodeVarints(bytes)]) {
           try {
             decode();
           } catch (error: unknown) {
