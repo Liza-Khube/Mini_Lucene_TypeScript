@@ -347,6 +347,12 @@ describe('Domain QueryParser', () => {
         expect(parseQuery('cat AND ((dog))')).toStrictEqual(parsed(and(term('cat'), term('dog'))));
       });
 
+      test('should limit parentheses nesting to the documented 50 levels', () => {
+        expect(MAX_NESTING_DEPTH).toBe(50);
+        expect(parseQuery(nest(50, 'cat'))).toStrictEqual(parsed(term('cat')));
+        expectParseError(nest(51, 'cat'), 'Parentheses nesting depth exceeds maximum of 50');
+      });
+
       test(`should accept parentheses nested exactly ${MAX_NESTING_DEPTH} levels deep`, () => {
         expect(parseQuery(nest(MAX_NESTING_DEPTH, 'cat'))).toStrictEqual(parsed(term('cat')));
       });

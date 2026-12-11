@@ -196,9 +196,17 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
       },
     );
 
-    test('should not throw for token with digits', () => {
-      expect(() => stem('abc123')).not.toThrow();
-      expect(() => stem('3d')).not.toThrow();
+    test.each<Case>([
+      ['abc123', 'abc123'],
+      ['3d', '3d'],
+      ['mp3ing', 'mp3ing'],
+      ['h264ed', 'h264ed'],
+      ['b2bing', 'b2bing'],
+      ['win32ing', 'win32'],
+      ['c4ating', 'c4ate'],
+      ['b2bational', 'b2bation'],
+    ])('should treat digits as consonants like the reference algorithm: %s → %s', (input, expected) => {
+      expect(stem(input)).toBe(expected);
     });
 
     test('should not throw or lengthen very long word', () => {
