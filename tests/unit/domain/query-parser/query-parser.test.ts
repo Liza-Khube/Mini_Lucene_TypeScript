@@ -542,6 +542,13 @@ describe('Domain QueryParser', () => {
         },
       );
 
+      test.each(['""~', '"   "~', '"!!!"~', '"кіт"~', 'cat ""~', '""~ cat'])(
+        'should throw the phrase ParseError when "~" follows closing quotes of a phrase without tokens in %j',
+        (query) => {
+          expectParseError(query, 'Fuzzy search operator "~" cannot be applied to phrases');
+        },
+      );
+
       test.each(['AND', 'OR', 'NOT'])(
         'should throw ParseError when "~" is applied to operator %s',
         (operator) => {
