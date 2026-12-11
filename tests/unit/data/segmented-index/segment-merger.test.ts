@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { SegmentedIndexReader } from '../../../../src/data/segmented-index/public-api.js';
 import { mergeSegments, mergeUntilStable } from '../../../../src/data/segmented-index/segment-merger.js';
 import type { IMergeRange, ISegmentEntry } from '../../../../src/data/segmented-index/types.js';
@@ -14,6 +14,8 @@ const B_DOCS: readonly DocSpec[] = [
   ['b0.txt', 'dog fish'],
   ['b1.txt', 'cat'],
 ];
+
+const MAX_TERM_READS = 1000;
 
 describe('Data SegmentedIndex mergeSegments', () => {
   test('should concatenate two clean segments, renumbering local ids in order', () => {
@@ -103,6 +105,22 @@ describe('Data SegmentedIndex mergeSegments', () => {
     const after = new SegmentedIndexReader([entryOf(mergeSegments(entries))]);
 
     expect(viewSnapshot(after)).toStrictEqual(viewSnapshot(before));
+  });
+
+  test('should throw an internal error after as many rounds as terms when a segment cursor stops moving', () => {
+    const segment = segmentOf(['a.txt', 'cat dog']);
+    let reads = 0;
+    vi.spyOn(segment, 'terms').mockImplementation(() => {
+      reads += 1;
+      if (reads > MAX_TERM_READS) {
+        throw new Error('Segment merge kept reading the term dictionary without stopping');
+      }
+      return reads % 2 === 1 ? ['cat', 'dog'] : ['dog', 'owl'];
+    });
+
+    expect(() => mergeSegments([entryOf(segment)])).toThrow(
+      'Internal error: segment merge exceeded the round limit of 2',
+    );
   });
 });
 
