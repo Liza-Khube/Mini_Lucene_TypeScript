@@ -20,6 +20,10 @@ export class TermCursor {
     return this.impacts.termFrequencies[this.position] ?? 0;
   }
 
+  get postingCount(): number {
+    return this.impacts.docIds.length;
+  }
+
   next(): void {
     this.position += 1;
   }
@@ -74,4 +78,8 @@ export class TermCursor {
   blockLastDocId(blockIndex: number): number {
     return this.impacts.blocks[blockIndex]?.lastDocId ?? NO_MORE_DOCS;
   }
+}
+
+export function totalPostingCount(cursors: readonly TermCursor[]): number {
+  return cursors.reduce((sum, cursor) => sum + cursor.postingCount, 0);
 }

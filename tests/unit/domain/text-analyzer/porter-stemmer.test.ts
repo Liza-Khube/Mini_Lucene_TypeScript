@@ -87,14 +87,12 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
       expect(stem(input)).toBe(expected);
     });
 
-    // Equivalent survivors in Porter rules (verified against voc.txt and synthetic bases):
-    // - ['fulness', '']: Step 2 fires only when measure(base) > 0, producing base+'ful'; Step 3 always strips 'ful' when measure(base) > 0.
     test.each<Case>([
-      ['operational', 'oper'], // Step 2 ational->ate (operate -> Step 4 oper); without it: tional->tion -> operat
-      ['realization', 'realiz'], // Step 2 ization->ize (realize, m(real)=1 so Step 4 keeps it -> Step 5a realiz)
-      ['nationalism', 'nation'], // Step 2 alism->al (national -> Step 4 nation); without it: Step 4 ism -> national
-      ['talkativeness', 'talk'], // Step 2 iveness->ive (talkative -> Step 3 ative->''); without it: Step 3 ness -> Step 4 ive -> talkat
-      ['realizer', 'realiz'], // Step 2 izer->ize (realize, m(real)=1 -> Step 5a realiz); if replacement were '', gives 'real'
+      ['operational', 'oper'],
+      ['realization', 'realiz'],
+      ['nationalism', 'nation'],
+      ['talkativeness', 'talk'],
+      ['realizer', 'realiz'],
     ])('rule-distinguishing stems: %s -> %s', (input, expected) => {
       expect(stem(input)).toBe(expected);
     });
@@ -196,9 +194,17 @@ describe('Domain TextAnalyzer PorterStemmer', () => {
       },
     );
 
-    test('should not throw for token with digits', () => {
-      expect(() => stem('abc123')).not.toThrow();
-      expect(() => stem('3d')).not.toThrow();
+    test.each<Case>([
+      ['abc123', 'abc123'],
+      ['3d', '3d'],
+      ['mp3ing', 'mp3ing'],
+      ['h264ed', 'h264ed'],
+      ['b2bing', 'b2bing'],
+      ['win32ing', 'win32'],
+      ['c4ating', 'c4ate'],
+      ['b2bational', 'b2bation'],
+    ])('should treat digits as consonants like the reference algorithm: %s → %s', (input, expected) => {
+      expect(stem(input)).toBe(expected);
     });
 
     test('should not throw or lengthen very long word', () => {

@@ -1,6 +1,6 @@
 export class IndexNotInitializedError extends Error {
   constructor() {
-    super('Index is not initialized. Index a directory or document collection first.');
+    super('Index is not initialized. Index a directory or document collection, or load an index file first.');
     this.name = 'IndexNotInitializedError';
   }
 }

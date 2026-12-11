@@ -15,7 +15,6 @@ interface IParityCase {
 }
 
 const PARITY_CASES: readonly IParityCase[] = [
-  // ASCII character-class boundaries (` < a..z < {, @ < A..Z < [, / < 0..9 < :)
   { input: '`', expectedRawTokens: [], expectedKind: 'empty' },
   { input: 'a', expectedRawTokens: ['a'], expectedKind: 'stop-words-only' },
   { input: 'z', expectedRawTokens: ['z'], expectedKind: 'term' },
@@ -28,19 +27,16 @@ const PARITY_CASES: readonly IParityCase[] = [
   { input: '0', expectedRawTokens: ['0'], expectedKind: 'term' },
   { input: '9', expectedRawTokens: ['9'], expectedKind: 'term' },
   { input: ':', expectedRawTokens: [], expectedKind: 'empty' },
-  // Unicode lowercase folding & punctuation-joined words
   { input: '\u212Aelvin', expectedRawTokens: ['kelvin'], expectedKind: 'term' },
   { input: '\u0130stanbul', expectedRawTokens: ['i', 'stanbul'], expectedKind: 'phrase' },
   { input: 'e-mail', expectedRawTokens: ['e', 'mail'], expectedKind: 'phrase' },
   { input: 'rock-OR-roll', expectedRawTokens: ['rock', 'or', 'roll'], expectedKind: 'phrase' },
   { input: 'café', expectedRawTokens: ['caf'], expectedKind: 'term' },
   { input: 'naïve', expectedRawTokens: ['na', 've'], expectedKind: 'phrase' },
-  // Non-ASCII separators, control chars, punctuation-only
   { input: 'кіт', expectedRawTokens: [], expectedKind: 'empty' },
   { input: '🐱', expectedRawTokens: [], expectedKind: 'empty' },
   { input: '---', expectedRawTokens: [], expectedKind: 'empty' },
   { input: '\0', expectedRawTokens: [], expectedKind: 'empty' },
-  // Object.prototype property names
   { input: 'constructor', expectedRawTokens: ['constructor'], expectedKind: 'term' },
   { input: '__proto__', expectedRawTokens: ['proto'], expectedKind: 'term' },
   { input: 'toString', expectedRawTokens: ['tostring'], expectedKind: 'term' },

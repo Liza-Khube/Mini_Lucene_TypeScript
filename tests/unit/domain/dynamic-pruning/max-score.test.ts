@@ -1,28 +1,15 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { buildIndex, ids, rankExhaustively, searchPruned } from './fixtures.js';
+import { buildIndex, ids, rankExhaustively, searchPruned, stallCursors } from './fixtures.js';
 
 const MAX_SCORE = { strategy: 'max-score', b: 0 } as const;
 
-// b = 0, k1 = 1.2: s(1) = idf, s(2) = idf * 4.4 / 3.2
-// N=6, df(rare)=2, df(common)=5: idf(rare)=ln 2.8=1.0296, idf(common)=ln(1+1.5/5.5)=0.2412
-// bounds: common 0.2412 < rare s(2)=1.4157; doc0 = 1.6569 becomes the threshold
-// at doc3: s_rare(1) + bound(common) = 1.2708 < 1.6569, so doc3 is dropped before scoring
 const DISCARD_DOCS = ['rare rare common', 'common', 'common', 'rare', 'common', 'common'];
 
-// N=5, df(rare)=2, df(common)=5: idf(rare)=ln 2.4=0.8755, idf(common)=ln(1+0.5/5.5)=0.0870
-// doc0 = 0.9625 is the threshold; at doc2: s_rare(2) + bound(common) = 1.2908 can compete,
-// so common is moved to doc2 and adds its contribution
 const NON_ESSENTIAL_HIT_DOCS = ['rare common', 'common', 'rare rare common', 'common', 'common'];
 
-// N=10, df(a)=8, df(b)=4, df(c)=2: idf(a)=0.2578, idf(b)=0.8938, idf(c)=1.4816
-// bounds a 0.2578 < b 0.8938 < c s(2)=2.0372; after doc0 only c is essential
-// at doc1: s_c(1) + bound(a) + bound(b) = 2.6332 >= 2.0372 -> b is checked first and found,
-// then s_c(1) + s_b(1) + bound(a) = 2.6332 -> a is checked; doc1 = 2.3754 is the new top
 const ORDER_DOCS = ['c c', 'b c', 'b a', 'b a', 'b a', 'a', 'a', 'a', 'a', 'a'];
 
-// the same collection with the names reversed: the term with the largest bound now sorts first
-// by name, so only sorting the terms by bound makes "x" and "y" non-essential after doc0
 const REVERSED_NAME_DOCS = ['x x', 'y x', 'y z', 'y z', 'y z', 'z', 'z', 'z', 'z', 'z'];
 
 describe('Domain Dynamic Pruning MaxScore', () => {
@@ -107,8 +94,6 @@ describe('Domain Dynamic Pruning MaxScore', () => {
   });
 
   test('should score every document of a single term whose bound equals the threshold, even with blocks of 1', () => {
-    // "a": doc0 tf=3, doc1..doc5 tf=1; the term bound s(3) stays competitive against the threshold s(3),
-    // so MaxScore keeps the term essential, while Block-Max WAND with blocks of 1 would score only doc0
     const index = buildIndex([['a', 'a', 'a'], 'a', 'a', 'a', 'a', 'a']);
 
     const result = searchPruned(index, ['a'], 1, { ...MAX_SCORE, blockSize: 1 });
@@ -125,5 +110,20 @@ describe('Domain Dynamic Pruning MaxScore', () => {
 
       expect(result.scoredDocuments).toBe(2);
     }
+  });
+
+  describe('cursors that stop moving', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    test('should throw an internal error after as many steps as postings instead of looping forever', () => {
+      const index = buildIndex(['x y', 'x', 'y']);
+      stallCursors();
+
+      expect(() => searchPruned(index, ['x', 'y'], 1, MAX_SCORE)).toThrow(
+        'Internal error: MaxScore exceeded the step limit of 4',
+      );
+    });
   });
 });

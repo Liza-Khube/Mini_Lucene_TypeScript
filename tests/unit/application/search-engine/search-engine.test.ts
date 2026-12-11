@@ -177,7 +177,6 @@ describe('Application SearchEngine', () => {
       }
     });
 
-    // Relative paths cannot cross Windows drives when tmpdir() is on a different drive than process.cwd()
     test.skipIf(!canUseRelativeTmpPath)(
       'should support relative directory paths when indexing on the same drive',
       async () => {
@@ -285,6 +284,29 @@ describe('Application SearchEngine', () => {
       },
     );
 
+    test('should assign DocIds by the relative path joined with "/" on every platform', async () => {
+      const corpus = await createTempCorpus({
+        'a0.txt': 'alpha',
+        'a/b.txt': 'alpha',
+        'a-c.txt': 'alpha',
+      });
+
+      try {
+        const engine = new SearchEngine();
+        await engine.index(corpus.dirPath);
+
+        expect(
+          engine.search('alpha').hits.map((hit) => ({ docId: hit.docId, source: hit.source })),
+        ).toStrictEqual([
+          { docId: 0, source: join(corpus.dirPath, 'a-c.txt') },
+          { docId: 1, source: join(corpus.dirPath, 'a', 'b.txt') },
+          { docId: 2, source: join(corpus.dirPath, 'a0.txt') },
+        ]);
+      } finally {
+        await corpus.cleanup();
+      }
+    });
+
     test('should follow directory symlinks, break cycles, and skip broken symlinks', async () => {
       const corpus = await createTempCorpus({
         'root.txt': 'signal root',
@@ -323,8 +345,6 @@ describe('Application SearchEngine', () => {
 
   describe('search behavior', () => {
     test('should match readme.md people AND NOT soup scenario with ranks, exact BM25 scores, and positions', () => {
-      // README_CORPUS indexed lengths: doc1=5, doc2=3, doc3=8 (tf=3), doc4=6 (tf=1) -> N=4, avgdl=22/4=5.5
-      // df(peopl)=3 -> idf = ln(1 + 1.5/3.5); score = idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / 5.5))
       const idf = Math.log(1 + 1.5 / 3.5);
       const doc3ExpectedScore = (idf * 3 * 2.2) / (3 + 1.2 * (0.25 + 0.75 * (8 / 5.5)));
       const doc4ExpectedScore = (idf * 1 * 2.2) / (1 + 1.2 * (0.25 + 0.75 * (6 / 5.5)));
@@ -543,7 +563,6 @@ describe('Application SearchEngine', () => {
     );
 
     test('should rank higher tf first with default BM25 options', () => {
-      // N=2, avgdl=4, df(cat)=2 -> idf = ln(1 + 0.5/2.5), both lengthNorm = 1 (tf=4 vs tf=1)
       const idf = Math.log(1 + 0.5 / 2.5);
       const engine = new SearchEngine();
       engine.indexDocuments([
@@ -558,7 +577,6 @@ describe('Application SearchEngine', () => {
     });
 
     test('should give equal binary-match scores when bm25 has k1=0 and b=0', () => {
-      // With k1=0 and b=0, every matching doc scores exactly idf = ln(1 + 0.5/2.5)
       const idf = Math.log(1 + 0.5 / 2.5);
       const engine = new SearchEngine({ bm25: { k1: 0, b: 0 } });
       engine.indexDocuments([

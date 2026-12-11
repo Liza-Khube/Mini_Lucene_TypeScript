@@ -185,17 +185,12 @@ describe('Domain Dynamic Pruning impacts', () => {
     });
 
     test('should match the hand-computed BM25 bound of a pair list', () => {
-      // idf = ln 2, k1 = 1.2, b = 0.75, avgdl = 4
-      // (3, 6): norm = 0.25 + 0.75 * 1.5 = 1.375 -> ln2 * 6.6 / (3 + 1.65) = 0.983822
-      // (1, 2): norm = 0.25 + 0.75 * 0.5 = 0.625 -> ln2 * 2.2 / (1 + 0.75) = 0.871385
       const bound = maxImpactScore([impact(3, 6), impact(1, 2)], bm25(Math.LN2, 1.2, 0.75, 4));
 
       expect(bound).toBeCloseTo(0.983822, 6);
     });
 
     test('should pick the short document when the length penalty outweighs the frequency', () => {
-      // idf = 1, k1 = 1.2, b = 1, avgdl = 2
-      // (2, 20): norm = 10 -> 4.4 / (2 + 12) = 0.314286; (1, 1): norm = 0.5 -> 2.2 / 1.6 = 1.375
       const bound = maxImpactScore([impact(2, 20), impact(1, 1)], bm25(1, 1.2, 1, 2));
 
       expect(bound).toBeCloseTo(1.375, 10);

@@ -68,7 +68,7 @@ const responsesOf = (transcript: string): string[] => transcript.split(/^> /m).s
 
 const UNSUPPORTED = 'Unsupported file format (only .txt files are supported)';
 const NOT_INITIALIZED =
-  'Error: Index is not initialized. Index a directory or document collection first.\n';
+  'Error: Index is not initialized. Index a directory or document collection, or load an index file first.\n';
 
 describe('E2E CLI REPL with real SearchEngine', () => {
   test('basic search workflow: index, stats, boolean/phrase queries, stemming, stop-word gaps, and empty results', async () => {
@@ -195,7 +195,7 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       const lines = output.split('\n');
       expect(lines[0]).toBe('Mini-Lucene Search Engine');
       expect(output).toContain(
-        '> Error: Index is not initialized. Index a directory or document collection first.\n'.repeat(
+        '> Error: Index is not initialized. Index a directory or document collection, or load an index file first.\n'.repeat(
           3,
         ),
       );
@@ -274,7 +274,7 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       expect(firstSession).toContain(`> Indexed 5 documents, 10 unique terms (1.0 ms)\n> ${statsBlock}`);
       expect(firstSession).toContain(`> Saved to ${indexFile}\n`);
       expect(secondSession).toContain(
-        '> Error: Index is not initialized. Index a directory or document collection first.\n',
+        '> Error: Index is not initialized. Index a directory or document collection, or load an index file first.\n',
       );
       expect(secondSession).toContain(
         `> Loaded 5 documents, 10 unique terms from ${indexFile} (1.0 ms)\n> ${statsBlock}`,
@@ -527,10 +527,6 @@ describe('E2E CLI REPL with real SearchEngine', () => {
     const doc = (name: string): string => join(corpus.dirPath, `${name}.txt`);
     const indexFile = join(corpus.dirPath, 'pruned.bin');
 
-    // all documents have length 2, so the length norm is 1 and each score is a sum of idf values
-    // 10 documents: idf(pillow)+idf(soup) = 1.53, idf(soup)+idf(warm) = 0.30
-    // after deleting doc10 (9 documents): 1.44 and 0.34
-    // the top 2 are doc01 and doc02; then soup alone cannot reach the threshold
     const orResult = (documentCount: number, score: string): string =>
       `Found ${documentCount} documents in 1.0 ms\n` +
       `Scored 2 of ${documentCount} matching documents\n` +

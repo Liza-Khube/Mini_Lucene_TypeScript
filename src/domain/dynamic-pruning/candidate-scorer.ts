@@ -1,5 +1,5 @@
-import type { DocId, IDocumentInfo } from '../../data/inverted-index/public-api.js';
-import type { IScoredDocument, TermScorer } from '../ranking/public-api.js';
+import { toDocId, type DocId, type IDocumentInfo } from '../../data/inverted-index/public-api.js';
+import { MissingDocumentError, type IScoredDocument, type TermScorer } from '../ranking/public-api.js';
 import type { IPruningIndex } from './types.js';
 
 export class CandidateScore {
@@ -36,7 +36,11 @@ export class CandidateScorer {
   ) {}
 
   begin(docId: number): CandidateScore {
-    const id = docId as DocId;
-    return new CandidateScore(id, this.index.getDocument(id)!, this.termScorer);
+    const id = toDocId(docId);
+    const document = this.index.getDocument(id);
+    if (document === undefined) {
+      throw new MissingDocumentError(id);
+    }
+    return new CandidateScore(id, document, this.termScorer);
   }
 }

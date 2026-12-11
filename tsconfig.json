@@ -6,7 +6,6 @@
     "lib": ["esnext"],
     "types": ["node"],
 
-    // No output: tests and type-checking only
     "noEmit": true,
 
     // Stricter Typechecking Options

@@ -21,11 +21,10 @@ import {
   scoreOf,
 } from './fixtures.js';
 
-// N=3, avgdl=(3+2+4)/3=3; df(cat)=1, df(dog)=2, df(bird)=2
 const CORE_DOCS: readonly string[] = [
-  'cat cat dog', // doc0: len=3, tf(cat)=2, tf(dog)=1
-  'dog bird', // doc1: len=2, tf(dog)=1, tf(bird)=1
-  'bird bird bird bird', // doc2: len=4, tf(bird)=4
+  'cat cat dog',
+  'dog bird',
+  'bird bird bird bird',
 ];
 
 const SAMPLE_DOCS: readonly string[] = ['cat dog', 'cat cat pad', 'dog'];
@@ -112,7 +111,6 @@ describe('Domain Ranking', () => {
 
     describe('score values', () => {
       test('should match the hand-computed BM25 value for a single term', () => {
-        // idf(cat) = ln(1 + 2.5/1.5) = ln(8/3); doc0 len=3=avgdl -> norm=1; tf=2 -> ln(8/3) * 2*2.2 / (2 + 1.2) = 1.34864
         const results = run(index, idSet(0), ['cat']);
 
         expect(results).toHaveLength(1);
@@ -121,7 +119,6 @@ describe('Domain Ranking', () => {
       });
 
       test('should match the hand-computed BM25 values for multiple terms', () => {
-        // idf(dog)=idf(bird)=ln(1+1.5/2.5)=ln(1.6)=0.470004; doc0: 0.470004*2.2/2.2; doc1: 2*0.470004*2.2/(1+1.2*0.75); doc2: 0.470004*4*2.2/(4+1.2*1.25)
         const results = run(index, allDocs(3), ['dog', 'bird']);
 
         expect(scoreOf(results, 0)).toBeCloseTo(0.47, 4);
@@ -134,14 +131,12 @@ describe('Domain Ranking', () => {
       });
 
       test('should match the hand-computed value for custom k1=2 and b=0.5 when doc length differs from average', () => {
-        // doc1 len=2, avgdl=3 -> norm = 0.5 + 0.5*(2/3) = 5/6; idf(dog)=ln(1.6); ln(1.6) * 1*(2+1) / (1 + 2*(5/6)) = 0.528754
         const results = run(index, idSet(1), ['dog'], { k1: 2, b: 0.5 });
 
         expect(results[0]!.score).toBeCloseTo(0.528754, 5);
       });
 
       test('should match the hand-computed value for b=1 with a document twice as long as average', () => {
-        // N=2, avgdl=10, doc0 len=20 -> norm=2; df(cat)=1 -> idf=ln(2); ln(2) * 2.2 / (1 + 1.2*2) = 0.448507
         const lengthIndex = buildIndex([['cat', ...repeat('pad', 19)], []]);
         const results = run(lengthIndex, idSet(0), ['cat'], { b: 1 });
 
@@ -197,7 +192,6 @@ describe('Domain Ranking', () => {
       });
 
       test('should saturate term frequency below the upper bound idf * (k1 + 1)', () => {
-        // N=1, df=1 -> idf = ln(1 + 0.5/1.5) = ln(4/3)
         const idfForSingleDoc = Math.log(4 / 3);
         const upperBound = idfForSingleDoc * (DEFAULT_K1 + 1);
         const [result] = run(buildIndex([repeat('cat', 10_000)]), idSet(0), ['cat']);
@@ -227,7 +221,6 @@ describe('Domain Ranking', () => {
       );
 
       test('should turn k1=0 into a binary match equal to idf', () => {
-        // With k1=0: tf*(0+1)/(tf+0) = 1, so score equals idf(dog) = ln(1 + 1.5/2.5) = ln(1.6) = 0.470004
         const results = run(index, idSet(1), ['dog'], { k1: 0 });
         expect(results[0]!.score).toBeCloseTo(0.470004, 5);
       });
@@ -246,8 +239,6 @@ describe('Domain Ranking', () => {
       });
 
       test('should keep scores finite with k1=0 when an OR candidate lacks one of the query terms', () => {
-        // N=2: idf(cat, df=2) = ln(1 + 0.5/2.5) = ln(1.2); idf(dog, df=1) = ln(1 + 1.5/1.5) = ln(2)
-        // With k1=0 each present term contributes its idf, and absent terms contribute 0 (no 0/0 NaN).
         const partialIndex = buildIndex(['cat', 'cat dog']);
         const ranker = new Bm25Ranker(partialIndex, { k1: 0 });
         const results = ranker.rank(allDocs(2), ['cat', 'dog']);
@@ -260,8 +251,6 @@ describe('Domain Ranking', () => {
       });
 
       test('should keep scores finite with k1=0 and b=1 when an empty document has length 0 and tf 0', () => {
-        // N=2, avgdl=1, doc0 len=0 -> lengthNorm = 1 - 1 + 1*(0/1) = 0; tf=0 must still yield 0 (no 0/0)
-        // doc1 len=2, df(cat)=1 -> idf = ln(1 + 1.5/1.5) = ln(2)
         const sparseIndex = buildIndex(['', 'cat dog']);
         const ranker = new Bm25Ranker(sparseIndex, { k1: 0, b: 1 });
         const results = ranker.rank(allDocs(2), ['cat']);
@@ -758,7 +747,6 @@ describe('Domain Ranking', () => {
     });
 
     test('should score one term at the given position of the sorted terms', () => {
-      // idf(dog) = ln 1.6; tf = 2, norm = 1 -> ln1.6 * 4.4 / 3.2
       const scorer = new TermScorer(index, ['dog', 'cat'], DEFAULT_K1, DEFAULT_B);
 
       expect(scorer.termScore(1, 2, 1)).toBeCloseTo((Math.log(1.6) * 4.4) / 3.2, 12);

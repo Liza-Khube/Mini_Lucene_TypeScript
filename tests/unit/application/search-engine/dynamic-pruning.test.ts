@@ -8,7 +8,6 @@ import {
 } from '../../../../src/application/search-engine/public-api.js';
 import { README_CORPUS } from './fixtures.js';
 
-// 200 documents of length 3; "rare" in doc000..doc009, "common" in all of them
 const LARGE_CORPUS: readonly IDocumentInput[] = Array.from({ length: 200 }, (_, i) => ({
   source: `doc${String(i).padStart(3, '0')}.txt`,
   rawText: i < 10 ? 'rare common pad' : 'common pad pad',

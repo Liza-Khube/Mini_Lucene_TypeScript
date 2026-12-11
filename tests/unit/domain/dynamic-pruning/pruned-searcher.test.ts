@@ -15,6 +15,7 @@ import {
 import { runBlockMaxWand } from '../../../../src/domain/dynamic-pruning/block-max-wand.js';
 import { runMaxScore } from '../../../../src/domain/dynamic-pruning/max-score.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
+import { MissingDocumentError } from '../../../../src/domain/ranking/public-api.js';
 import { buildIndex, ids, rankExhaustively, repeat, searchPruned } from './fixtures.js';
 
 vi.mock('../../../../src/domain/dynamic-pruning/block-max-wand.js', async (importOriginal) => {
@@ -29,9 +30,6 @@ vi.mock('../../../../src/domain/dynamic-pruning/max-score.js', async (importOrig
 
 const STRATEGIES = ['block-max-wand', 'max-score', 'auto'] as const;
 
-// 200 documents of length 3; "rare" in doc0..doc9, "common" in all of them
-// the first 10 documents fill the top 10 with idf(rare)+idf(common); after that
-// "common" alone (idf(common) < threshold) cannot compete, so nothing else is scored
 const LARGE_DOCS = Array.from({ length: 200 }, (_, i) =>
   i < 10 ? 'rare common pad' : 'common pad pad',
 );
@@ -334,6 +332,21 @@ describe('Domain Dynamic Pruning searcher', () => {
         expect(ids(rareOnly.documents)).toStrictEqual([0, 1, 2]);
         expect(getPostings).toHaveBeenCalledTimes(2);
       });
+
+      test.each(STRATEGIES)(
+        'should throw MissingDocumentError with %s when a candidate from cached impacts has no document record',
+        (strategy) => {
+          const index = buildIndex(SAMPLE_DOCS);
+          const searcher = new PrunedSearcher(index, { strategy });
+          searcher.search(['cat', 'dog'], 2);
+          vi.spyOn(index, 'getDocument').mockReturnValue(undefined);
+
+          expect(() => searcher.search(['cat', 'dog'], 2)).toThrow(MissingDocumentError);
+          expect(() => searcher.search(['cat', 'dog'], 2)).toThrow(
+            'Document with DocId 0 was not found in the index',
+          );
+        },
+      );
     });
   });
 });

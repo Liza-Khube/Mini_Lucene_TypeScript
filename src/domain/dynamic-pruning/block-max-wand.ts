@@ -1,7 +1,7 @@
 import type { TopKCollector } from '../ranking/public-api.js';
 import type { CandidateScorer } from './candidate-scorer.js';
 import { isCompetitive } from './competitive.js';
-import { NO_MORE_DOCS, type TermCursor } from './term-cursor.js';
+import { NO_MORE_DOCS, totalPostingCount, type TermCursor } from './term-cursor.js';
 
 function compareCursors(a: TermCursor, b: TermCursor): number {
   return a.docId - b.docId;
@@ -69,6 +69,8 @@ export function runBlockMaxWand(
   scorer: CandidateScorer,
 ): number {
   const live = [...cursors];
+  const maxSteps = totalPostingCount(cursors);
+  let steps = 0;
   let scoredDocuments = 0;
   sortLiveCursors(live);
 
@@ -77,6 +79,11 @@ export function runBlockMaxWand(
     const pivot = findPivot(live, threshold);
     if (pivot < 0) {
       break;
+    }
+
+    steps += 1;
+    if (steps > maxSteps) {
+      throw new Error(`Internal error: Block-Max WAND exceeded the step limit of ${maxSteps}`);
     }
 
     const pivotDoc = live[pivot]!.docId;
