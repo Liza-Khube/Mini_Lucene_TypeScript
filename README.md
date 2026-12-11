@@ -59,7 +59,7 @@
 |                    | Segmented Index (після MVP) | Inverted Index                                                                    |
 | 5. Infrastructure  | Serialization & Compression | Data: Inverted Index; після MVP також Segmented Index                             |
 
-Окремо від шарів є службовий файл `shared/invariants.ts`: прапорець, який у тестах вмикає внутрішні перевірки інваріантів. Його використовують SearchEngine, Query Analyzer і Query Executor; сам він ні від чого не залежить.
+Окремо від шарів є службовий файл `shared/invariants.ts`: прапорець, який у тестах вмикає внутрішні перевірки інваріантів. Його використовують Segmented Index, Query Analyzer і Query Executor; сам він ні від чого не залежить.
 
 Query Executor, Scoring & Ranking, Dynamic Pruning і Fuzzy Search не залежать від конкретного класу індексу: потрібні їм методи описані власними інтерфейсами, а реалізацію передає SearchEngine. Сегментований індекс підключається без зміни алгоритмів виконання запитів і ранжування. Точка входу застосунку (`app.ts`) лише створює SearchEngine і передає його в CLI.
 
