@@ -15,6 +15,7 @@ import {
 import { runBlockMaxWand } from '../../../../src/domain/dynamic-pruning/block-max-wand.js';
 import { runMaxScore } from '../../../../src/domain/dynamic-pruning/max-score.js';
 import type { ExecutableQueryNode } from '../../../../src/domain/query-analyzer/public-api.js';
+import { MissingDocumentError } from '../../../../src/domain/ranking/public-api.js';
 import { buildIndex, ids, rankExhaustively, repeat, searchPruned } from './fixtures.js';
 
 vi.mock('../../../../src/domain/dynamic-pruning/block-max-wand.js', async (importOriginal) => {
@@ -331,6 +332,21 @@ describe('Domain Dynamic Pruning searcher', () => {
         expect(ids(rareOnly.documents)).toStrictEqual([0, 1, 2]);
         expect(getPostings).toHaveBeenCalledTimes(2);
       });
+
+      test.each(STRATEGIES)(
+        'should throw MissingDocumentError with %s when a candidate from cached impacts has no document record',
+        (strategy) => {
+          const index = buildIndex(SAMPLE_DOCS);
+          const searcher = new PrunedSearcher(index, { strategy });
+          searcher.search(['cat', 'dog'], 2);
+          vi.spyOn(index, 'getDocument').mockReturnValue(undefined);
+
+          expect(() => searcher.search(['cat', 'dog'], 2)).toThrow(MissingDocumentError);
+          expect(() => searcher.search(['cat', 'dog'], 2)).toThrow(
+            'Document with DocId 0 was not found in the index',
+          );
+        },
+      );
     });
   });
 });
