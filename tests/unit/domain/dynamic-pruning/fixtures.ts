@@ -1,6 +1,8 @@
+import { vi } from 'vitest';
 import { InvertedIndex, toDocId, type DocId } from '../../../../src/data/inverted-index/public-api.js';
 import {
   PrunedSearcher,
+  TermCursor,
   type IPrunedResult,
   type IPrunedSearcherOptions,
 } from '../../../../src/domain/dynamic-pruning/public-api.js';
@@ -59,3 +61,17 @@ export function searchPruned(
 
 export const ids = (documents: readonly IScoredDocument[]): number[] =>
   documents.map((document) => document.docId);
+
+const MAX_STALLED_MOVES = 1_000;
+
+export function stallCursors(): void {
+  let moves = 0;
+  const stall = (): void => {
+    moves += 1;
+    if (moves > MAX_STALLED_MOVES) {
+      throw new Error(`cursors were moved ${MAX_STALLED_MOVES} times without progress`);
+    }
+  };
+  vi.spyOn(TermCursor.prototype, 'next').mockImplementation(stall);
+  vi.spyOn(TermCursor.prototype, 'advanceTo').mockImplementation(stall);
+}

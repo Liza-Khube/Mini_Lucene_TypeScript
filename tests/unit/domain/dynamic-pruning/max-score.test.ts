@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { buildIndex, ids, rankExhaustively, searchPruned } from './fixtures.js';
+import { buildIndex, ids, rankExhaustively, searchPruned, stallCursors } from './fixtures.js';
 
 const MAX_SCORE = { strategy: 'max-score', b: 0 } as const;
 
@@ -125,5 +125,20 @@ describe('Domain Dynamic Pruning MaxScore', () => {
 
       expect(result.scoredDocuments).toBe(2);
     }
+  });
+
+  describe('cursors that stop moving', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    test('should throw an internal error after as many steps as postings instead of looping forever', () => {
+      const index = buildIndex(['x y', 'x', 'y']);
+      stallCursors();
+
+      expect(() => searchPruned(index, ['x', 'y'], 1, MAX_SCORE)).toThrow(
+        'Internal error: MaxScore exceeded the step limit of 4',
+      );
+    });
   });
 });

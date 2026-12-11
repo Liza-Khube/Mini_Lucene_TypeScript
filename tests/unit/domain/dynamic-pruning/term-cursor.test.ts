@@ -44,6 +44,15 @@ describe('Domain Dynamic Pruning term cursor', () => {
       expect(cursor.termBound).toBe(0.9);
     });
 
+    test('should count every posting of the term wherever the cursor stands', () => {
+      const cursor = createCursor();
+      expect(cursor.postingCount).toBe(DOC_IDS.length);
+
+      cursor.advanceTo(NO_MORE_DOCS);
+      expect(cursor.docId).toBe(NO_MORE_DOCS);
+      expect(cursor.postingCount).toBe(DOC_IDS.length);
+    });
+
     test('should start on the first posting', () => {
       const cursor = createCursor();
 

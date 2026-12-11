@@ -1,7 +1,7 @@
 import type { TopKCollector } from '../ranking/public-api.js';
 import type { CandidateScorer } from './candidate-scorer.js';
 import { isCompetitive } from './competitive.js';
-import { NO_MORE_DOCS, type TermCursor } from './term-cursor.js';
+import { NO_MORE_DOCS, totalPostingCount, type TermCursor } from './term-cursor.js';
 
 function compareByTermBound(a: TermCursor, b: TermCursor): number {
   return a.termBound - b.termBound;
@@ -32,6 +32,8 @@ class MaxScoreSearch {
   }
 
   run(): number {
+    const maxSteps = totalPostingCount(this.cursors);
+    let steps = 0;
     let scoredDocuments = 0;
 
     while (true) {
@@ -41,6 +43,11 @@ class MaxScoreSearch {
       const candidate = this.nextCandidate();
       if (candidate === NO_MORE_DOCS) {
         break;
+      }
+
+      steps += 1;
+      if (steps > maxSteps) {
+        throw new Error(`Internal error: MaxScore exceeded the step limit of ${maxSteps}`);
       }
 
       if (this.scoreCandidate(candidate, threshold)) {

@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { buildIndex, ids, rankExhaustively, repeat, searchPruned } from './fixtures.js';
+import { buildIndex, ids, rankExhaustively, repeat, searchPruned, stallCursors } from './fixtures.js';
 
 const WAND = { strategy: 'block-max-wand', b: 0 } as const;
 
@@ -120,6 +120,21 @@ describe('Domain Dynamic Pruning Block-Max WAND', () => {
       const result = searchPruned(index, ['a', 'b'], 2, { ...WAND, k1: 0, blockSize: 1 });
 
       expect(result.documents).toStrictEqual(rankExhaustively(index, ['a', 'b'], 2, { k1: 0, b: 0 }));
+    });
+  });
+
+  describe('cursors that stop moving', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    test('should throw an internal error after as many steps as postings instead of looping forever', () => {
+      const index = buildIndex(['x y', 'x', 'y']);
+      stallCursors();
+
+      expect(() => searchPruned(index, ['x', 'y'], 1, WAND)).toThrow(
+        'Internal error: Block-Max WAND exceeded the step limit of 4',
+      );
     });
   });
 });
