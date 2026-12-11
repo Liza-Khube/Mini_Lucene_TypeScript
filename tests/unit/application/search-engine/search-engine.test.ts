@@ -284,6 +284,29 @@ describe('Application SearchEngine', () => {
       },
     );
 
+    test('should assign DocIds by the relative path joined with "/" on every platform', async () => {
+      const corpus = await createTempCorpus({
+        'a0.txt': 'alpha',
+        'a/b.txt': 'alpha',
+        'a-c.txt': 'alpha',
+      });
+
+      try {
+        const engine = new SearchEngine();
+        await engine.index(corpus.dirPath);
+
+        expect(
+          engine.search('alpha').hits.map((hit) => ({ docId: hit.docId, source: hit.source })),
+        ).toStrictEqual([
+          { docId: 0, source: join(corpus.dirPath, 'a-c.txt') },
+          { docId: 1, source: join(corpus.dirPath, 'a', 'b.txt') },
+          { docId: 2, source: join(corpus.dirPath, 'a0.txt') },
+        ]);
+      } finally {
+        await corpus.cleanup();
+      }
+    });
+
     test('should follow directory symlinks, break cycles, and skip broken symlinks', async () => {
       const corpus = await createTempCorpus({
         'root.txt': 'signal root',
