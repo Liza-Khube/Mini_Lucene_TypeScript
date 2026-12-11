@@ -76,7 +76,6 @@ export function stem(word: string): string {
   return result;
 }
 
-/** sses → ss, ies → i, ss → ss, s → ''. */
 function step1a(word: string): string {
   if (word.endsWith('sses') || word.endsWith('ies')) {
     return word.slice(0, -2);
@@ -90,7 +89,6 @@ function step1a(word: string): string {
   return word;
 }
 
-/** (m > 0) eed → ee; (*v*) ed → '', (*v*) ing → '' */
 function step1b(word: string): string {
   if (word.endsWith('eed')) {
     const base = word.slice(0, -3);
@@ -108,7 +106,6 @@ function step1b(word: string): string {
   return word;
 }
 
-/** at → ate, bl → ble, iz → ize, undouble, or add e. */
 function restoreEnding(base: string): string {
   if (base.endsWith('at') || base.endsWith('bl') || base.endsWith('iz')) {
     return `${base}e`;
@@ -122,7 +119,6 @@ function restoreEnding(base: string): string {
   return base;
 }
 
-/** (*v*) y → i. */
 function step1c(word: string): string {
   if (word.endsWith('y')) {
     const base = word.slice(0, -1);
@@ -133,7 +129,6 @@ function step1c(word: string): string {
   return word;
 }
 
-/** (m > 1) removes a suffix; -ion only after s or t. */
 function step4(word: string): string {
   for (const suffix of STEP4_RULES) {
     if (!word.endsWith(suffix)) {
@@ -148,7 +143,6 @@ function step4(word: string): string {
   return word;
 }
 
-/** (m > 1) e → ''; (m = 1 and not *o) e → ''. */
 function step5a(word: string): string {
   if (!word.endsWith('e')) {
     return word;
@@ -161,7 +155,6 @@ function step5a(word: string): string {
   return word;
 }
 
-/** (m > 1 and *d and *L) ll → l. */
 function step5b(word: string): string {
   if (word.endsWith('ll') && measure(word) > 1) {
     return word.slice(0, -1);

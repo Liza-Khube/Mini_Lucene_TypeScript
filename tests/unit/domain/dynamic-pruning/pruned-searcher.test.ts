@@ -29,9 +29,6 @@ vi.mock('../../../../src/domain/dynamic-pruning/max-score.js', async (importOrig
 
 const STRATEGIES = ['block-max-wand', 'max-score', 'auto'] as const;
 
-// 200 documents of length 3; "rare" in doc0..doc9, "common" in all of them
-// the first 10 documents fill the top 10 with idf(rare)+idf(common); after that
-// "common" alone (idf(common) < threshold) cannot compete, so nothing else is scored
 const LARGE_DOCS = Array.from({ length: 200 }, (_, i) =>
   i < 10 ? 'rare common pad' : 'common pad pad',
 );

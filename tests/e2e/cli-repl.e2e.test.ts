@@ -527,10 +527,6 @@ describe('E2E CLI REPL with real SearchEngine', () => {
     const doc = (name: string): string => join(corpus.dirPath, `${name}.txt`);
     const indexFile = join(corpus.dirPath, 'pruned.bin');
 
-    // all documents have length 2, so the length norm is 1 and each score is a sum of idf values
-    // 10 documents: idf(pillow)+idf(soup) = 1.53, idf(soup)+idf(warm) = 0.30
-    // after deleting doc10 (9 documents): 1.44 and 0.34
-    // the top 2 are doc01 and doc02; then soup alone cannot reach the threshold
     const orResult = (documentCount: number, score: string): string =>
       `Found ${documentCount} documents in 1.0 ms\n` +
       `Scored 2 of ${documentCount} matching documents\n` +

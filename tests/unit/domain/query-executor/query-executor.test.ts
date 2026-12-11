@@ -26,8 +26,8 @@ const BOOLEAN_DOCS = [
   'cat bird',
   'dog bird',
   'cat dog bird',
-  'fish', // single-word document
-  '', // empty document
+  'fish',
+  '',
 ];
 const ALL = [0, 1, 2, 3, 4, 5];
 const CAT = [0, 1, 3];
@@ -36,18 +36,18 @@ const BIRD = [1, 2, 3];
 const FISH = [4];
 
 const PHRASE_DOCS = [
-  'brown pillow', // adjacent, in order
-  'pillow brown', // reversed order
-  'brown soft pillow', // another word in between
-  'brown fox brown pillow', // match is the second occurrence of "brown"
-  'brown _ pillow', // stop-word between the words
-  'brown soft', // only the first word
-  'soft pillow', // only the last word
-  'brown pillow brown pillow', // several matches in one document
-  'cat cat', // repeated term
-  'cat dog cat', // repeated term, not adjacent
+  'brown pillow',
+  'pillow brown',
+  'brown soft pillow',
+  'brown fox brown pillow',
+  'brown _ pillow',
+  'brown soft',
+  'soft pillow',
+  'brown pillow brown pillow',
+  'cat cat',
+  'cat dog cat',
   'cat',
-  '_ quick brown fox', // three-word phrase, leading stop-word
+  '_ quick brown fox',
   'quick brown dog',
 ];
 const PHRASE_UNIVERSE = Array.from({ length: PHRASE_DOCS.length }, (_unused, id) => id);
