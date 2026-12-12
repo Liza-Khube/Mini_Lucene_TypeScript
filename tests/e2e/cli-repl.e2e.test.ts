@@ -302,12 +302,13 @@ describe('E2E CLI REPL with real SearchEngine', () => {
     }
   });
 
-  test('fuzzy search workflow: fallback notice, exact match without fallback, empty fuzzy result, and complex query', async () => {
+  test('fuzzy search workflow: fallback notice, exact match without fallback, empty fuzzy result, and complex query ranked by BM25 with positions', async () => {
     const corpus = await createDiskCorpus({
       'doc1.txt': 'cat and mat',
       'doc2.txt': 'human kindness',
       'doc3.txt': 'people love brown pillow',
       'doc4.txt': 'people gather',
+      'doc5.txt': 'brown people pillow',
     });
 
     try {
@@ -326,29 +327,34 @@ describe('E2E CLI REPL with real SearchEngine', () => {
       const doc1 = join(corpus.dirPath, 'doc1.txt');
       const doc2 = join(corpus.dirPath, 'doc2.txt');
       const doc4 = join(corpus.dirPath, 'doc4.txt');
+      const doc5 = join(corpus.dirPath, 'doc5.txt');
 
-      expect(output).toContain(
-        [
-          '> No exact match for "catt", falling back to fuzzy search...',
-          'Found 1 document in 1.0 ms (fuzzy matches: "cat", "mat")',
-          `1. ${doc1} score=`,
-        ].join('\n'),
-      );
-      expect(output).toContain('"cat" - position 1\n"mat" - position 3\n');
-      expect(output).toContain(
-        `> Found 1 document in 1.0 ms\n1. ${doc1} score=`,
-      );
-      expect(output).toContain('> Found 0 documents in 1.0 ms\n');
-      expect(output).toContain(
-        [
-          '> No exact match for "humann", falling back to fuzzy search...',
-          'Found 2 documents in 1.0 ms (fuzzy matches: "human")',
-        ].join('\n'),
-      );
-      expect(output).toContain(`${doc2} score=`);
-      expect(output).toContain(`${doc4} score=`);
-      expect(output).not.toContain('doc3.txt');
-      expect(output.endsWith('> \nExiting...\n')).toBe(true);
+      const expectedTranscript = [
+        'Mini-Lucene Search Engine',
+        '> Indexed 5 documents, 9 unique terms (1.0 ms)',
+        '> No exact match for "catt", falling back to fuzzy search...',
+        'Found 1 document in 1.0 ms (fuzzy matches: "cat", "mat")',
+        `1. ${doc1} score=3.06`,
+        '"cat" - position 1',
+        '"mat" - position 3',
+        '> Found 1 document in 1.0 ms',
+        `1. ${doc1} score=1.53`,
+        '"cat" - position 1',
+        '> Found 0 documents in 1.0 ms',
+        '> No exact match for "humann", falling back to fuzzy search...',
+        'Found 3 documents in 1.0 ms (fuzzy matches: "human")',
+        `1. ${doc2} score=1.53`,
+        '"human" - position 1',
+        `2. ${doc4} score=0.60`,
+        '"people" - position 1',
+        `3. ${doc5} score=0.51`,
+        '"people" - position 2',
+        '> ',
+        'Exiting...',
+        '',
+      ].join('\n');
+
+      expect(output).toStrictEqual(expectedTranscript);
     } finally {
       await corpus.cleanup();
     }

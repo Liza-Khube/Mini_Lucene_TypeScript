@@ -73,6 +73,7 @@ describe('Application SearchEngine Errors', () => {
         const engine = new SearchEngine();
 
         await expect(engine.index(emptyPath)).rejects.toThrow(IndexDirectoryError);
+        await expect(engine.index(emptyPath)).rejects.toThrow('Directory path must not be empty');
       },
     );
 

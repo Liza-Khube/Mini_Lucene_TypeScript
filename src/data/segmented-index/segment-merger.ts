@@ -59,22 +59,18 @@ export function mergeSegments(entries: readonly ISegmentEntry[]): Segment {
   const { documents, bases } = collectLiveDocuments(entries);
   const cursors = entries.map(() => 0);
   const postings = new Map<string, ISegmentPosting[]>();
-  // Stryker disable all: unreachable internal invariant, every round advances at least one cursor
   const maxRounds = entries.reduce((sum, { segment }) => sum + segment.terms().length, 0);
   let rounds = 0;
-  // Stryker restore all
 
   for (
     let term = smallestCurrentTerm(entries, cursors);
     term !== undefined;
     term = smallestCurrentTerm(entries, cursors)
   ) {
-    // Stryker disable all: unreachable internal invariant, every round advances at least one cursor
     rounds += 1;
     if (rounds > maxRounds) {
       throw new Error(`Internal error: segment merge exceeded the round limit of ${maxRounds}`);
     }
-    // Stryker restore all
 
     const merged: ISegmentPosting[] = [];
     for (let i = 0; i < entries.length; i += 1) {
