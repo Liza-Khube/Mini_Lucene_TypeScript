@@ -5,14 +5,14 @@ import { toDocId } from '../../../../src/data/inverted-index/public-api.js';
 import { CommandShell } from '../../../../src/presentation/cli/public-api.js';
 
 const EXPECTED_HELP_OUTPUT = [
-  'index <path>     read all .txt files in the folder, index them and display statistics',
-  'add <path>       add a .txt file or all .txt files in the folder without rebuilding the index',
+  'index <path>     read all .txt files in the folder and its subfolders, index them and display statistics',
+  'add <path>       add a .txt file or all .txt files in the folder and its subfolders without rebuilding the index',
   'delete <source>  delete the document with this source from the index',
   'merge            merge all segments and remove deleted documents',
   'search <query>   execute the query and return the top-K results',
   'save <file>      save the current index to a binary file',
   'load <file>      load the index from a binary file instead of the current one',
-  'stats            return the number of documents, terms, segments and the index size',
+  'stats            return the number of documents, terms, segments, deleted documents and the index size',
   'help             show available commands',
   'exit             exit the app',
 ].join('\n');

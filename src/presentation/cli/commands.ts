@@ -6,11 +6,12 @@ interface ICommandDefinition {
 const COMMANDS = {
   index: {
     argsHint: '<path>',
-    description: 'read all .txt files in the folder, index them and display statistics',
+    description: 'read all .txt files in the folder and its subfolders, index them and display statistics',
   },
   add: {
     argsHint: '<path>',
-    description: 'add a .txt file or all .txt files in the folder without rebuilding the index',
+    description:
+      'add a .txt file or all .txt files in the folder and its subfolders without rebuilding the index',
   },
   delete: {
     argsHint: '<source>',
@@ -32,7 +33,7 @@ const COMMANDS = {
     description: 'load the index from a binary file instead of the current one',
   },
   stats: {
-    description: 'return the number of documents, terms, segments and the index size',
+    description: 'return the number of documents, terms, segments, deleted documents and the index size',
   },
   help: {
     description: 'show available commands',
