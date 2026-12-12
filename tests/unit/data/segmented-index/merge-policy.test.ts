@@ -176,8 +176,12 @@ describe('Data SegmentedIndex merge policy', () => {
       expect(applyAll(live(1, 1, 1, 1, 1, 1, 1, 1, 1), POLICY)).toStrictEqual(live(9));
     });
 
-    test('should leave fewer than mergeFactor segments of each level', () => {
+    test('should leave fewer than mergeFactor segments in each window', () => {
       expect(applyAll(live(1, 1, 1, 1, 1, 1, 1, 1), POLICY)).toStrictEqual(live(3, 3, 1, 1));
+    });
+
+    test('should leave mergeFactor segments of one level unmerged when a bigger segment splits them into two windows', () => {
+      expect(applyAll(live(3, 9, 3, 3), POLICY)).toStrictEqual(live(3, 9, 3, 3));
     });
 
     test('should clean up deletions and empty segments before merging', () => {

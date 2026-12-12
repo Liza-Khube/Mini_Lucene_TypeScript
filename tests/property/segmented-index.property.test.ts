@@ -212,6 +212,58 @@ describe('Property: merge policy', () => {
       FC_PARAMS,
     );
   });
+
+  const levelOf = (liveCount: number, mergeFactor: number): number => {
+    let level = 0;
+    for (let power = mergeFactor; power <= liveCount; power *= mergeFactor) {
+      level += 1;
+    }
+    return level;
+  };
+
+  const settle = (segments: ISegmentStats[], policy: IMergePolicy): ISegmentStats[] => {
+    let current = segments;
+    for (let step = 0; step <= segments.length; step += 1) {
+      const range = findMerge(current, policy);
+      if (range === null) {
+        return current;
+      }
+      const live = current.slice(range.start, range.end).reduce((sum, s) => sum + s.liveCount, 0);
+      current = [...current.slice(0, range.start), { liveCount: live, deletedCount: 0 }, ...current.slice(range.end)];
+    }
+    throw new Error('merge policy did not reach a state without merges');
+  };
+
+  test('should leave fewer than mergeFactor segments in each window once no merge is left, so at most (mergeFactor - 1) * (top level + 1) segments', () => {
+    let atLeastMergeFactorSegments = 0;
+
+    fc.assert(
+      fc.property(policyArb, fc.array(fc.integer({ min: 1, max: 40 }), { maxLength: 30 }), (policy, batches) => {
+        let current: ISegmentStats[] = [];
+        for (const liveCount of batches) {
+          current = settle([...current, { liveCount, deletedCount: 0 }], policy);
+        }
+
+        const levels = current.map((s) => levelOf(s.liveCount, policy.mergeFactor));
+        let windowSize = 0;
+        levels.forEach((level, i) => {
+          windowSize += 1;
+          if (levels.slice(i + 1).every((later) => later < level)) {
+            expect(windowSize).toBeLessThan(policy.mergeFactor);
+            windowSize = 0;
+          }
+        });
+        expect(current.length).toBeLessThanOrEqual((policy.mergeFactor - 1) * (Math.max(-1, ...levels) + 1));
+
+        if (current.length >= policy.mergeFactor) {
+          atLeastMergeFactorSegments += 1;
+        }
+      }),
+      FC_PARAMS,
+    );
+
+    expect(atLeastMergeFactorSegments).toBeGreaterThan(0);
+  });
 });
 
 type EngineStep =
